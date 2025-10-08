@@ -98,8 +98,8 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   const signUp = async (email: string, password: string, fullName: string) => {
     try {
       const redirectUrl = `${window.location.origin}/`;
-      
-      const { error } = await supabase.auth.signUp({
+
+      const { data, error } = await supabase.auth.signUp({
         email,
         password,
         options: {
@@ -116,7 +116,19 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
           description: error.message,
           variant: 'destructive',
         });
-      } else {
+      } else if (data.user) {
+        // Fallback: Create default role if trigger doesn't work
+        try {
+          await supabase
+            .from('user_roles')
+            .insert({
+              user_id: data.user.id,
+              role: 'FOREMAN'
+            });
+        } catch (roleError) {
+          console.log('Role assignment handled by trigger or already exists');
+        }
+
         toast({
           title: 'Account aangemaakt',
           description: 'Je kunt nu inloggen met je gegevens.',

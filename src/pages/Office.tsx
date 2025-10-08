@@ -2,46 +2,65 @@ import { useAuth } from '@/hooks/useAuth';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Building2, LogOut, DollarSign, Users, FileText } from 'lucide-react';
+import { Building2, LogOut, DollarSign, Users, FileText, Receipt, Wallet } from 'lucide-react';
 import RateCardManager from '@/components/office/RateCardManager';
 import TimesheetOverview from '@/components/office/TimesheetOverview';
+import WeeklyStatementGenerator from '@/components/office/WeeklyStatementGenerator';
+import WeeklyStatementList from '@/components/office/WeeklyStatementList';
+import ZZPInvoiceManagement from '@/components/office/ZZPInvoiceManagement';
 
 const Office = () => {
   const { signOut, user } = useAuth();
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-background via-background to-accent/5">
+      {/* Skip to main content link for keyboard navigation */}
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:absolute focus:top-4 focus:left-4 focus:z-50 focus:px-4 focus:py-2 focus:bg-primary focus:text-primary-foreground focus:rounded-md focus:shadow-lg"
+      >
+        Spring naar hoofdinhoud
+      </a>
+
       <header className="border-b bg-card shadow-soft">
         <div className="container mx-auto px-4 py-4 flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <div className="p-2 rounded-lg bg-gradient-to-br from-accent to-accent-hover">
-              <Building2 className="h-5 w-5 text-accent-foreground" />
+            <div className="p-2 rounded-lg bg-gradient-to-br from-accent to-accent-hover" aria-hidden="true">
+              <Building2 className="h-5 w-5 text-accent-foreground" aria-hidden="true" />
             </div>
             <div>
               <h1 className="text-xl font-bold text-foreground">Kantoorportaal</h1>
               <p className="text-sm text-muted-foreground">Beheer en facturatie</p>
             </div>
           </div>
-          <Button variant="outline" size="sm" onClick={signOut}>
-            <LogOut className="mr-2 h-4 w-4" />
+          <Button variant="outline" size="sm" onClick={signOut} aria-label="Uitloggen en terug naar inlogpagina">
+            <LogOut className="mr-2 h-4 w-4" aria-hidden="true" />
             Uitloggen
           </Button>
         </div>
       </header>
 
-      <main className="container mx-auto px-4 py-6">
+      <main id="main-content" className="container mx-auto px-4 py-6">
         <Tabs defaultValue="timesheets" className="w-full">
-          <TabsList className="grid w-full grid-cols-3">
+          <TabsList className="grid w-full grid-cols-5">
             <TabsTrigger value="timesheets">
-              <FileText className="mr-2 h-4 w-4" />
+              <FileText className="mr-2 h-4 w-4" aria-hidden="true" />
               Dagstaten
             </TabsTrigger>
+            <TabsTrigger value="statements">
+              <Receipt className="mr-2 h-4 w-4" aria-hidden="true" />
+              Afrekenstaten
+            </TabsTrigger>
+            <TabsTrigger value="zzp">
+              <Wallet className="mr-2 h-4 w-4" aria-hidden="true" />
+              ZZP Facturen
+            </TabsTrigger>
             <TabsTrigger value="rates">
-              <DollarSign className="mr-2 h-4 w-4" />
+              <DollarSign className="mr-2 h-4 w-4" aria-hidden="true" />
               Tarieven
             </TabsTrigger>
             <TabsTrigger value="staff">
-              <Users className="mr-2 h-4 w-4" />
+              <Users className="mr-2 h-4 w-4" aria-hidden="true" />
               Personeel
             </TabsTrigger>
           </TabsList>
@@ -54,6 +73,40 @@ const Office = () => {
               </CardHeader>
               <CardContent>
                 <TimesheetOverview />
+              </CardContent>
+            </Card>
+          </TabsContent>
+
+          <TabsContent value="statements" className="mt-6 space-y-6">
+            <Card className="shadow-medium">
+              <CardHeader>
+                <CardTitle>Nieuwe Afrekenstaat</CardTitle>
+                <CardDescription>Maak een wekelijkse afrekenstaat aan per project</CardDescription>
+              </CardHeader>
+              <CardContent>
+                <WeeklyStatementGenerator onSuccess={() => window.location.reload()} />
+              </CardContent>
+            </Card>
+
+            <Card className="shadow-medium">
+              <CardHeader>
+                <CardTitle>Afrekenstaten Overzicht</CardTitle>
+                <CardDescription>Alle aangemaakte afrekenstaten</CardDescription>
+              </CardHeader>
+              <CardContent>
+                <WeeklyStatementList />
+              </CardContent>
+            </Card>
+          </TabsContent>
+
+          <TabsContent value="zzp" className="mt-6">
+            <Card className="shadow-medium">
+              <CardHeader>
+                <CardTitle>ZZP Factuur Beheer</CardTitle>
+                <CardDescription>Goedkeuren en betalen van ZZP facturen</CardDescription>
+              </CardHeader>
+              <CardContent>
+                <ZZPInvoiceManagement />
               </CardContent>
             </Card>
           </TabsContent>

@@ -1,12 +1,13 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '@/hooks/useAuth';
 import { Button } from '@/components/ui/button';
 import { HardHat, ArrowRight, Building2, ClipboardList, Loader2 } from 'lucide-react';
 
 const Index = () => {
-  const { user, userRole, loading } = useAuth();
+  const { user, userRole, loading, signOut } = useAuth();
   const navigate = useNavigate();
+  const [loadingTimeout, setLoadingTimeout] = useState(false);
 
   useEffect(() => {
     if (!loading && user && userRole) {
@@ -19,10 +20,51 @@ const Index = () => {
     }
   }, [user, userRole, loading, navigate]);
 
+  // Add timeout for loading state (10 seconds)
+  useEffect(() => {
+    if (loading) {
+      const timeout = setTimeout(() => {
+        setLoadingTimeout(true);
+      }, 10000); // 10 seconds
+
+      return () => clearTimeout(timeout);
+    } else {
+      setLoadingTimeout(false);
+    }
+  }, [loading]);
+
   if (loading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-primary/5 via-background to-accent/5">
-        <Loader2 className="h-8 w-8 animate-spin text-primary" />
+      <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-primary/5 via-background to-accent/5 p-4">
+        <div className="text-center">
+          <Loader2 className="h-8 w-8 animate-spin text-primary mx-auto mb-4" aria-label="Laden..." role="status" />
+          <span className="sr-only">Laden...</span>
+          {loadingTimeout && (
+            <div className="mt-4 max-w-md">
+              <p className="text-sm text-muted-foreground mb-4">
+                Het laden duurt langer dan verwacht...
+              </p>
+              <div className="flex gap-2 justify-center">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => window.location.reload()}
+                  aria-label="Pagina herladen"
+                >
+                  Probeer opnieuw
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => navigate('/auth')}
+                  aria-label="Naar inlogpagina"
+                >
+                  Naar inlogpagina
+                </Button>
+              </div>
+            </div>
+          )}
+        </div>
       </div>
     );
   }
@@ -30,10 +72,18 @@ const Index = () => {
   if (!user) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-primary/5 via-background to-accent/5">
-        <div className="text-center max-w-2xl px-4">
+        {/* Skip to main content link for keyboard navigation */}
+        <a
+          href="#main-content"
+          className="sr-only focus:not-sr-only focus:absolute focus:top-4 focus:left-4 focus:z-50 focus:px-4 focus:py-2 focus:bg-primary focus:text-primary-foreground focus:rounded-md focus:shadow-lg"
+        >
+          Spring naar hoofdinhoud
+        </a>
+
+        <main id="main-content" className="text-center max-w-2xl px-4">
           <div className="flex items-center justify-center mb-8 gap-3">
-            <div className="p-4 rounded-2xl bg-gradient-to-br from-primary to-primary-hover shadow-strong">
-              <HardHat className="h-12 w-12 text-primary-foreground" />
+            <div className="p-4 rounded-2xl bg-gradient-to-br from-primary to-primary-hover shadow-strong" aria-hidden="true">
+              <HardHat className="h-12 w-12 text-primary-foreground" aria-hidden="true" />
             </div>
           </div>
           
@@ -44,16 +94,16 @@ const Index = () => {
             Professioneel tijdregistratie en facturatie systeem voor de bouw
           </p>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-8 max-w-lg mx-auto">
-            <div className="p-6 rounded-lg bg-card border shadow-soft">
-              <ClipboardList className="h-8 w-8 text-primary mb-3 mx-auto" />
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-8 max-w-lg mx-auto" role="list">
+            <div className="p-6 rounded-lg bg-card border shadow-soft" role="listitem">
+              <ClipboardList className="h-8 w-8 text-primary mb-3 mx-auto" aria-hidden="true" />
               <h3 className="font-semibold mb-2">Voorman App</h3>
               <p className="text-sm text-muted-foreground">
                 Snel dagstaten invullen per locatie
               </p>
             </div>
-            <div className="p-6 rounded-lg bg-card border shadow-soft">
-              <Building2 className="h-8 w-8 text-accent mb-3 mx-auto" />
+            <div className="p-6 rounded-lg bg-card border shadow-soft" role="listitem">
+              <Building2 className="h-8 w-8 text-accent mb-3 mx-auto" aria-hidden="true" />
               <h3 className="font-semibold mb-2">Kantoor Portaal</h3>
               <p className="text-sm text-muted-foreground">
                 Beheer tarieven en facturatie
@@ -61,23 +111,56 @@ const Index = () => {
             </div>
           </div>
 
-          <Button size="lg" onClick={() => navigate('/auth')} className="shadow-medium">
+          <Button
+            size="lg"
+            onClick={() => navigate('/auth')}
+            className="shadow-medium"
+            aria-label="Ga naar inlogpagina"
+          >
             Inloggen
-            <ArrowRight className="ml-2 h-5 w-5" />
+            <ArrowRight className="ml-2 h-5 w-5" aria-hidden="true" />
           </Button>
-        </div>
+        </main>
       </div>
     );
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-primary/5 via-background to-accent/5">
-      <div className="text-center">
-        <p className="text-muted-foreground">Geen rol toegewezen. Neem contact op met de beheerder.</p>
-        <Button variant="outline" onClick={() => navigate('/auth')} className="mt-4">
-          Uitloggen
-        </Button>
-      </div>
+    <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-primary/5 via-background to-accent/5 p-4">
+      <main className="text-center max-w-md" role="alert" aria-live="polite">
+        <div className="mb-4 p-4 rounded-lg bg-destructive/10 border border-destructive/20">
+          <h2 className="text-lg font-semibold text-destructive mb-2">Geen toegang</h2>
+          <p className="text-sm text-muted-foreground mb-4">
+            Er is geen rol toegewezen aan je account. Dit kan betekenen dat:
+          </p>
+          <ul className="text-sm text-muted-foreground text-left list-disc list-inside space-y-1 mb-4">
+            <li>Je account nog moet worden goedgekeurd</li>
+            <li>Er een probleem is met de configuratie</li>
+            <li>Je rol is verwijderd</li>
+          </ul>
+          <p className="text-sm text-muted-foreground">
+            Neem contact op met de beheerder om toegang te krijgen.
+          </p>
+        </div>
+        <div className="flex gap-2 justify-center">
+          <Button
+            variant="outline"
+            onClick={() => window.location.reload()}
+            className="mt-2"
+            aria-label="Probeer opnieuw"
+          >
+            Probeer opnieuw
+          </Button>
+          <Button
+            variant="outline"
+            onClick={signOut}
+            className="mt-2"
+            aria-label="Uitloggen en terug naar inlogpagina"
+          >
+            Uitloggen
+          </Button>
+        </div>
+      </main>
     </div>
   );
 };

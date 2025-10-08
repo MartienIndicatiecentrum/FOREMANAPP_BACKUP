@@ -8,8 +8,25 @@ import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Card, CardContent } from '@/components/ui/card';
 import { useToast } from '@/hooks/use-toast';
-import { Plus, Trash2, Save, Send, Loader2 } from 'lucide-react';
+import { Plus, Trash2, Save, Send, Loader2, AlertTriangle, Check, Pencil } from 'lucide-react';
 import { Separator } from '@/components/ui/separator';
+import { Checkbox } from '@/components/ui/checkbox';
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from '@/components/ui/tooltip';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 
 interface Location {
   id: string;
@@ -34,12 +51,18 @@ interface Machine {
   unit: string;
 }
 
+interface OvertimeEntry {
+  day: string;
+  hours: number;
+}
+
 interface TimesheetEntry {
   staff_id: string;
   function_id: string;
   hours_decimal: number;
   break_minutes: number;
   notes: string;
+  overtime_entries: OvertimeEntry[];
 }
 
 interface MachineUsage {
@@ -47,28 +70,77 @@ interface MachineUsage {
   qty_hours: number;
   qty_days: number;
   notes: string;
+  confirmed?: boolean;
 }
 
-const TimesheetForm = ({ onSuccess }: { onSuccess: () => void }) => {
+const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null; onSuccess: () => void }) => {
   const { user } = useAuth();
   const { toast } = useToast();
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [existingTimesheetId, setExistingTimesheetId] = useState<string | null>(null);
 
   const [date, setDate] = useState(new Date().toISOString().split('T')[0]);
   const [locationId, setLocationId] = useState('');
   const [notes, setNotes] = useState('');
-  const [entries, setEntries] = useState<TimesheetEntry[]>([]);
-  const [machineUsages, setMachineUsages] = useState<MachineUsage[]>([]);
+  const [entries, setEntries] = useState<TimesheetEntry[]>([
+    { staff_id: '', function_id: '', hours_decimal: 0, break_minutes: 0, notes: '', overtime_entries: [] }
+  ]);
+  const [machineUsages, setMachineUsages] = useState<MachineUsage[]>([
+    { machine_id: '', qty_hours: 0, qty_days: 0, notes: '', confirmed: false }
+  ]);
 
   const [locations, setLocations] = useState<Location[]>([]);
   const [staff, setStaff] = useState<Staff[]>([]);
   const [functions, setFunctions] = useState<Function[]>([]);
   const [machines, setMachines] = useState<Machine[]>([]);
 
+  // State voor bevestigingsdialogen
+  const [showEntryConfirm, setShowEntryConfirm] = useState(false);
+  const [showEntrySuccess, setShowEntrySuccess] = useState(false);
+  const [pendingEntryIndex, setPendingEntryIndex] = useState<number | null>(null);
+  const [tempHours, setTempHours] = useState<number>(8);
+  const [tempBreakMinutes, setTempBreakMinutes] = useState<number>(30);
+  const [tempHoursConfirmed, setTempHoursConfirmed] = useState(false);
+  const [tempBreakConfirmed, setTempBreakConfirmed] = useState(false);
+  const [tempEntryNotes, setTempEntryNotes] = useState<string>('');
+  const [tempMachines, setTempMachines] = useState<Array<{machine_id: string; qty_hours: number; qty_days: number}>>([]);
+  const [tempMachinesEnabled, setTempMachinesEnabled] = useState<boolean>(false);
+  const [tempMachineId, setTempMachineId] = useState<string>('');
+  const [tempMachineHours, setTempMachineHours] = useState<number>(0);
+  const [tempMachineDays, setTempMachineDays] = useState<number>(0);
+  const [tempOvertimeEntries, setTempOvertimeEntries] = useState<OvertimeEntry[]>([]);
+  const [tempOvertimeDay, setTempOvertimeDay] = useState<string>('');
+  const [tempOvertimeHours, setTempOvertimeHours] = useState<number>(0);
+  const [tempOvertimeEnabled, setTempOvertimeEnabled] = useState<boolean>(false);
+  const [tempNotesEnabled, setTempNotesEnabled] = useState<boolean>(false);
+  const [showOvertimeConfirm, setShowOvertimeConfirm] = useState(false);
+  const [showOvertimeSuccess, setShowOvertimeSuccess] = useState(false);
+  const [lastAddedStaffName, setLastAddedStaffName] = useState<string>('');
+  const [showMachineConfirm, setShowMachineConfirm] = useState(false);
+  const [showMachineSuccess, setShowMachineSuccess] = useState(false);
+  const [showMachineAddConfirm, setShowMachineAddConfirm] = useState(false);
+  const [pendingMachineIndex, setPendingMachineIndex] = useState<number | null>(null);
+  const [showDeleteEntryConfirm, setShowDeleteEntryConfirm] = useState(false);
+  const [pendingDeleteEntryIndex, setPendingDeleteEntryIndex] = useState<number | null>(null);
+
   useEffect(() => {
     fetchData();
   }, []);
+
+  useEffect(() => {
+    if (timesheetId) {
+      loadTimesheet(timesheetId);
+    } else {
+      // Reset form voor nieuwe dagstaat
+      setExistingTimesheetId(null);
+      setDate(new Date().toISOString().split('T')[0]);
+      setLocationId('');
+      setNotes('');
+      setEntries([{ staff_id: '', function_id: '', hours_decimal: 0, break_minutes: 0, notes: '', overtime_entries: [] }]);
+      setMachineUsages([{ machine_id: '', qty_hours: 0, qty_days: 0, notes: '', confirmed: false }]);
+    }
+  }, [timesheetId]);
 
   const fetchData = async () => {
     setLoading(true);
@@ -96,22 +168,330 @@ const TimesheetForm = ({ onSuccess }: { onSuccess: () => void }) => {
     }
   };
 
+  const loadTimesheet = async (id: string) => {
+    setLoading(true);
+    try {
+      // Fetch timesheet
+      const { data: timesheet, error: timesheetError } = await supabase
+        .from('timesheets')
+        .select('*')
+        .eq('id', id)
+        .single();
+
+      if (timesheetError) throw timesheetError;
+
+      // Fetch entries
+      const { data: entriesData, error: entriesError } = await supabase
+        .from('timesheet_entries')
+        .select('*')
+        .eq('timesheet_id', id);
+
+      if (entriesError) throw entriesError;
+
+      // Fetch machine usages
+      const { data: machinesData, error: machinesError } = await supabase
+        .from('machine_usage')
+        .select('*')
+        .eq('timesheet_id', id);
+
+      if (machinesError) throw machinesError;
+
+      // Set form data
+      setExistingTimesheetId(id);
+      setDate(timesheet.date);
+      setLocationId(timesheet.location_id);
+      setNotes(timesheet.notes || '');
+      setEntries(entriesData.map(e => ({
+        staff_id: e.staff_id,
+        function_id: e.function_id,
+        hours_decimal: e.hours_decimal,
+        break_minutes: e.break_minutes,
+        notes: e.notes || '',
+        overtime_entries: [],
+      })));
+      setMachineUsages(machinesData.map(m => ({
+        machine_id: m.machine_id,
+        qty_hours: m.qty_hours || 0,
+        qty_days: m.qty_days || 0,
+        notes: m.notes || '',
+        confirmed: false,
+      })));
+
+      toast({
+        title: 'Dagstaat geladen',
+        description: 'Je kunt nu wijzigingen aanbrengen',
+      });
+    } catch (error: any) {
+      console.error('Error loading timesheet:', error);
+      toast({
+        title: 'Fout bij laden',
+        description: error.message,
+        variant: 'destructive',
+      });
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const addEntry = () => {
-    setEntries([...entries, { staff_id: '', function_id: '', hours_decimal: 8, break_minutes: 30, notes: '' }]);
+    setEntries([...entries, {
+      staff_id: '',
+      function_id: '',
+      hours_decimal: 8,
+      break_minutes: 30,
+      notes: '',
+      overtime_entries: []
+    }]);
   };
 
   const updateEntry = (index: number, field: keyof TimesheetEntry, value: any) => {
     const newEntries = [...entries];
+    const oldEntry = { ...newEntries[index] };
     newEntries[index] = { ...newEntries[index], [field]: value };
+
+    // Check of naam en functie al eerder waren geselecteerd
+    const wasComplete = oldEntry.staff_id && oldEntry.function_id;
+
+    // Check of naam en functie NU zijn geselecteerd
+    const entry = newEntries[index];
+    const isNowComplete = entry.staff_id && entry.function_id;
+
+    // Als naam en functie net compleet zijn, toon popup om uren in te vullen
+    if (isNowComplete && !wasComplete && !showEntryConfirm) {
+      setPendingEntryIndex(index);
+      setTempHours(entry.hours_decimal);
+      setTempBreakMinutes(entry.break_minutes);
+      setTempHoursConfirmed(false);
+      setTempBreakConfirmed(false);
+      setTempEntryNotes(entry.notes);
+      setTempMachines([]);
+      setTempOvertimeEntries([]);
+      setTempOvertimeDay('');
+      setTempOvertimeHours(0);
+      setTempOvertimeEnabled(false);
+      setEntries(newEntries);
+      setShowEntryConfirm(true);
+      return;
+    }
+
     setEntries(newEntries);
   };
 
-  const removeEntry = (index: number) => {
-    setEntries(entries.filter((_, i) => i !== index));
+  const confirmEntry = () => {
+    if (pendingEntryIndex !== null) {
+      const newEntries = [...entries];
+      newEntries[pendingEntryIndex].hours_decimal = tempHours;
+      newEntries[pendingEntryIndex].break_minutes = tempBreakMinutes;
+      newEntries[pendingEntryIndex].notes = tempEntryNotes;
+      newEntries[pendingEntryIndex].overtime_entries = [...tempOvertimeEntries];
+      setEntries(newEntries);
+
+      // Voeg machines toe aan machineUsages lijst
+      if (tempMachines.length > 0) {
+        const newMachines = tempMachines.map(m => ({
+          ...m,
+          notes: '',
+        }));
+        setMachineUsages([...machineUsages, ...newMachines]);
+      }
+
+      // Bewaar naam voor success scherm
+      const staffName = staff.find(s => s.id === newEntries[pendingEntryIndex].staff_id)?.full_name || '';
+      setLastAddedStaffName(staffName);
+    }
+
+    // Toon success scherm
+    setShowEntryConfirm(false);
+    setShowEntrySuccess(true);
+  };
+
+  const handleAddAnother = () => {
+    setShowEntrySuccess(false);
+    setPendingEntryIndex(null);
+    setTempEntryNotes('');
+    setTempMachines([]);
+    setTempOvertimeEntries([]);
+    setTempOvertimeDay('');
+    setTempOvertimeHours(0);
+    setTempOvertimeEnabled(false);
+    setTempHoursConfirmed(false);
+    setTempBreakConfirmed(false);
+    setLastAddedStaffName('');
+
+    // Voeg direct een nieuwe lege entry toe
+    addEntry();
+
+    toast({
+      title: 'Klaar voor volgende medewerker',
+      description: 'Selecteer een medewerker en functie',
+    });
+  };
+
+  const handleFinishAdding = () => {
+    setShowEntrySuccess(false);
+    setPendingEntryIndex(null);
+    setTempEntryNotes('');
+    setTempMachines([]);
+    setTempOvertimeEntries([]);
+    setTempOvertimeDay('');
+    setTempOvertimeHours(0);
+    setTempOvertimeEnabled(false);
+    setTempHoursConfirmed(false);
+    setTempBreakConfirmed(false);
+    setLastAddedStaffName('');
+
+    toast({
+      title: 'Medewerker(s) toegevoegd',
+      description: 'Je kunt nu de dagstaat opslaan of indienen',
+    });
+  };
+
+  const cancelEntry = () => {
+    if (pendingEntryIndex !== null) {
+      const newEntries = [...entries];
+      newEntries[pendingEntryIndex] = {
+        staff_id: '',
+        function_id: '',
+        hours_decimal: 8,
+        break_minutes: 30,
+        notes: '',
+        overtime_entries: []
+      };
+      setEntries(newEntries);
+    }
+    setShowEntryConfirm(false);
+    setPendingEntryIndex(null);
+    setTempEntryNotes('');
+    setTempMachines([]);
+    setTempOvertimeEntries([]);
+    setTempOvertimeDay('');
+    setTempOvertimeHours(0);
+    setTempOvertimeEnabled(false);
+    setTempHoursConfirmed(false);
+    setTempBreakConfirmed(false);
+  };
+
+  const promptDeleteEntry = (index: number) => {
+    setPendingDeleteEntryIndex(index);
+    setShowDeleteEntryConfirm(true);
+  };
+
+  const confirmDeleteEntry = () => {
+    if (pendingDeleteEntryIndex === null) return;
+
+    const newEntries = entries.filter((_, i) => i !== pendingDeleteEntryIndex);
+
+    // Zorg ervoor dat er altijd minimaal één lege entry overblijft
+    if (newEntries.length === 0) {
+      setEntries([{ staff_id: '', function_id: '', hours_decimal: 0, break_minutes: 0, notes: '', overtime_entries: [] }]);
+    } else {
+      setEntries(newEntries);
+    }
+
+    setShowDeleteEntryConfirm(false);
+    setPendingDeleteEntryIndex(null);
+
+    toast({
+      title: 'Medewerker verwijderd',
+      description: 'De medewerker is verwijderd van de dagstaat',
+    });
+  };
+
+  const cancelDeleteEntry = () => {
+    setShowDeleteEntryConfirm(false);
+    setPendingDeleteEntryIndex(null);
+  };
+
+  const addOvertimeEntry = () => {
+    if (!tempOvertimeDay || tempOvertimeHours <= 0) {
+      toast({
+        title: 'Validatiefout',
+        description: 'Selecteer een dag en vul een aantal overuren in',
+        variant: 'destructive',
+      });
+      return;
+    }
+
+    // Check of deze dag al bestaat
+    if (tempOvertimeEntries.some(e => e.day === tempOvertimeDay)) {
+      toast({
+        title: 'Validatiefout',
+        description: 'Deze dag heeft al overuren',
+        variant: 'destructive',
+      });
+      return;
+    }
+
+    setShowOvertimeConfirm(true);
+  };
+
+  const confirmOvertimeEntry = () => {
+    setTempOvertimeEntries([...tempOvertimeEntries, {
+      day: tempOvertimeDay,
+      hours: tempOvertimeHours
+    }]);
+    setTempOvertimeDay('');
+    setTempOvertimeHours(0);
+    setShowOvertimeConfirm(false);
+    setShowOvertimeSuccess(true);
+  };
+
+  const cancelOvertimeEntry = () => {
+    setShowOvertimeConfirm(false);
+  };
+
+  const removeOvertimeEntry = (index: number) => {
+    setTempOvertimeEntries(tempOvertimeEntries.filter((_, i) => i !== index));
+  };
+
+  const addTempMachine = () => {
+    if (!tempMachineId) {
+      toast({
+        title: 'Validatiefout',
+        description: 'Selecteer een machine',
+        variant: 'destructive',
+      });
+      return;
+    }
+
+    if (tempMachineHours <= 0 && tempMachineDays <= 0) {
+      toast({
+        title: 'Validatiefout',
+        description: 'Vul minimaal het aantal uren of dagen in',
+        variant: 'destructive',
+      });
+      return;
+    }
+
+    setShowMachineAddConfirm(true);
+  };
+
+  const confirmAddTempMachine = () => {
+    setTempMachines([...tempMachines, {
+      machine_id: tempMachineId,
+      qty_hours: tempMachineHours,
+      qty_days: tempMachineDays
+    }]);
+
+    // Reset velden
+    setTempMachineId('');
+    setTempMachineHours(0);
+    setTempMachineDays(0);
+
+    setShowMachineAddConfirm(false);
+    setShowMachineSuccess(true);
+  };
+
+  const cancelAddTempMachine = () => {
+    setShowMachineAddConfirm(false);
+  };
+
+  const removeTempMachine = (index: number) => {
+    setTempMachines(tempMachines.filter((_, i) => i !== index));
   };
 
   const addMachineUsage = () => {
-    setMachineUsages([...machineUsages, { machine_id: '', qty_hours: 0, qty_days: 0, notes: '' }]);
+    setMachineUsages([...machineUsages, { machine_id: '', qty_hours: 0, qty_days: 0, notes: '', confirmed: false }]);
   };
 
   const updateMachineUsage = (index: number, field: keyof MachineUsage, value: any) => {
@@ -120,8 +500,98 @@ const TimesheetForm = ({ onSuccess }: { onSuccess: () => void }) => {
     setMachineUsages(newUsages);
   };
 
+  const confirmMachineUsagePrompt = (index: number) => {
+    const usage = machineUsages[index];
+
+    // Valideer of alle velden zijn ingevuld
+    if (!usage.machine_id) {
+      toast({
+        title: 'Validatiefout',
+        description: 'Selecteer een machine',
+        variant: 'destructive',
+      });
+      return;
+    }
+
+    if (usage.qty_hours <= 0 && usage.qty_days <= 0) {
+      toast({
+        title: 'Validatiefout',
+        description: 'Vul minimaal het aantal uren of dagen in',
+        variant: 'destructive',
+      });
+      return;
+    }
+
+    setPendingMachineIndex(index);
+    setShowMachineConfirm(true);
+  };
+
+  const confirmMachineUsage = () => {
+    // Bevestig de wijziging en markeer als bevestigd
+    if (pendingMachineIndex !== null) {
+      const newUsages = [...machineUsages];
+      newUsages[pendingMachineIndex].confirmed = true;
+      setMachineUsages(newUsages);
+    }
+    setShowMachineConfirm(false);
+    setPendingMachineIndex(null);
+    setShowMachineSuccess(true);
+  };
+
+  const editMachineUsage = (index: number) => {
+    // Zet bevestigingsstatus terug zodat gebruiker kan aanpassen
+    const newUsages = [...machineUsages];
+    newUsages[index].confirmed = false;
+    setMachineUsages(newUsages);
+    toast({
+      title: 'Machine aanpassen',
+      description: 'Je kunt nu de gegevens aanpassen en opnieuw bevestigen',
+    });
+  };
+
+  const cancelMachineUsage = () => {
+    // Annuleer en reset de machine usage
+    if (pendingMachineIndex !== null) {
+      const newUsages = [...machineUsages];
+      newUsages[pendingMachineIndex] = { machine_id: '', qty_hours: 0, qty_days: 0, notes: '', confirmed: false };
+      setMachineUsages(newUsages);
+    }
+    setShowMachineConfirm(false);
+    setPendingMachineIndex(null);
+  };
+
   const removeMachineUsage = (index: number) => {
     setMachineUsages(machineUsages.filter((_, i) => i !== index));
+  };
+
+  const getOvertimePercentage = (day: string): number => {
+    switch (day) {
+      case 'MONDAY':
+      case 'TUESDAY':
+      case 'WEDNESDAY':
+      case 'THURSDAY':
+      case 'FRIDAY':
+        return 25;
+      case 'SATURDAY':
+        return 50;
+      case 'SUNDAY':
+        return 100;
+      default:
+        return 0;
+    }
+  };
+
+  const getDayLabel = (day: string): string => {
+    const labels: Record<string, string> = {
+      'MONDAY': 'Maandag (+25%)',
+      'TUESDAY': 'Dinsdag (+25%)',
+      'WEDNESDAY': 'Woensdag (+25%)',
+      'THURSDAY': 'Donderdag (+25%)',
+      'FRIDAY': 'Vrijdag (+25%)',
+      'SATURDAY': 'Zaterdag (+50%)',
+      'SUNDAY': 'Zondag (+100%)'
+    };
+    return labels[day] || day;
   };
 
   const validateForm = () => {
@@ -147,23 +617,43 @@ const TimesheetForm = ({ onSuccess }: { onSuccess: () => void }) => {
 
     setSaving(true);
     try {
-      // Create or update timesheet
-      const { data: timesheet, error: timesheetError } = await supabase
-        .from('timesheets')
-        .upsert({
-          date,
-          location_id: locationId,
-          foreman_id: user.id,
-          status: submit ? 'SUBMITTED' : 'DRAFT',
-          notes,
-          submitted_at: submit ? new Date().toISOString() : null,
-        }, {
-          onConflict: 'date,location_id',
-        })
-        .select()
-        .single();
+      let timesheet;
 
-      if (timesheetError) throw timesheetError;
+      if (existingTimesheetId) {
+        // Update existing timesheet
+        const { data, error: timesheetError } = await supabase
+          .from('timesheets')
+          .update({
+            date,
+            location_id: locationId,
+            status: submit ? 'SUBMITTED' : 'DRAFT',
+            notes,
+            submitted_at: submit ? new Date().toISOString() : null,
+          })
+          .eq('id', existingTimesheetId)
+          .select()
+          .single();
+
+        if (timesheetError) throw timesheetError;
+        timesheet = data;
+      } else {
+        // Create new timesheet
+        const { data, error: timesheetError } = await supabase
+          .from('timesheets')
+          .insert({
+            date,
+            location_id: locationId,
+            foreman_id: user.id,
+            status: submit ? 'SUBMITTED' : 'DRAFT',
+            notes,
+            submitted_at: submit ? new Date().toISOString() : null,
+          })
+          .select()
+          .single();
+
+        if (timesheetError) throw timesheetError;
+        timesheet = data;
+      }
 
       // Delete existing entries and usages
       await supabase.from('timesheet_entries').delete().eq('timesheet_id', timesheet.id);
@@ -181,7 +671,13 @@ const TimesheetForm = ({ onSuccess }: { onSuccess: () => void }) => {
       if (machineUsages.length > 0) {
         const { error: machinesError } = await supabase
           .from('machine_usage')
-          .insert(machineUsages.map(m => ({ ...m, timesheet_id: timesheet.id })));
+          .insert(machineUsages.map(m => ({
+            machine_id: m.machine_id,
+            qty_hours: m.qty_hours,
+            qty_days: m.qty_days,
+            notes: m.notes,
+            timesheet_id: timesheet.id
+          })));
         if (machinesError) throw machinesError;
       }
 
@@ -194,8 +690,8 @@ const TimesheetForm = ({ onSuccess }: { onSuccess: () => void }) => {
       setDate(new Date().toISOString().split('T')[0]);
       setLocationId('');
       setNotes('');
-      setEntries([]);
-      setMachineUsages([]);
+      setEntries([{ staff_id: '', function_id: '', hours_decimal: 0, break_minutes: 0, notes: '', overtime_entries: [] }]);
+      setMachineUsages([{ machine_id: '', qty_hours: 0, qty_days: 0, notes: '', confirmed: false }]);
       
       onSuccess();
     } catch (error: any) {
@@ -222,19 +718,20 @@ const TimesheetForm = ({ onSuccess }: { onSuccess: () => void }) => {
     <div className="space-y-6">
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div className="space-y-2">
-          <Label htmlFor="date">Datum</Label>
+          <Label htmlFor="date" className="text-blue-600 font-semibold">Datum</Label>
           <Input
             id="date"
             type="date"
             value={date}
             onChange={(e) => setDate(e.target.value)}
             required
+            className="border-blue-300 focus:border-blue-500"
           />
         </div>
         <div className="space-y-2">
-          <Label htmlFor="location">Locatie</Label>
+          <Label htmlFor="location" className="text-blue-600 font-semibold">Locatie</Label>
           <Select value={locationId} onValueChange={setLocationId}>
-            <SelectTrigger>
+            <SelectTrigger className="border-blue-300 focus:border-blue-500">
               <SelectValue placeholder="Selecteer locatie" />
             </SelectTrigger>
             <SelectContent>
@@ -250,19 +747,15 @@ const TimesheetForm = ({ onSuccess }: { onSuccess: () => void }) => {
 
       <Separator />
 
-      <div>
-        <div className="flex items-center justify-between mb-4">
-          <h3 className="text-lg font-semibold">Medewerkers</h3>
-          <Button type="button" size="sm" onClick={addEntry}>
-            <Plus className="h-4 w-4 mr-2" />
-            Toevoegen
-          </Button>
+      <Card className="p-6 border border-blue-300">
+        <div className="mb-4">
+          <h3 className="text-base font-semibold">Medewerkers</h3>
         </div>
 
         <div className="space-y-3">
           {entries.map((entry, index) => (
             <Card key={index} className="p-4">
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 <div className="space-y-2">
                   <Label>Medewerker</Label>
                   <Select
@@ -281,36 +774,25 @@ const TimesheetForm = ({ onSuccess }: { onSuccess: () => void }) => {
                 </div>
                 <div className="space-y-2">
                   <Label>Functie</Label>
-                  <Select
-                    value={entry.function_id}
-                    onValueChange={(value) => updateEntry(index, 'function_id', value)}
-                  >
-                    <SelectTrigger>
-                      <SelectValue placeholder="Selecteer" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {functions.map((f) => (
-                        <SelectItem key={f.id} value={f.id}>{f.label}</SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="space-y-2">
-                  <Label>Uren</Label>
                   <div className="flex gap-2">
-                    <Input
-                      type="number"
-                      step="0.5"
-                      min="0"
-                      max="24"
-                      value={entry.hours_decimal}
-                      onChange={(e) => updateEntry(index, 'hours_decimal', parseFloat(e.target.value))}
-                    />
+                    <Select
+                      value={entry.function_id}
+                      onValueChange={(value) => updateEntry(index, 'function_id', value)}
+                    >
+                      <SelectTrigger>
+                        <SelectValue placeholder="Selecteer" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {functions.map((f) => (
+                          <SelectItem key={f.id} value={f.id}>{f.label}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
                     <Button
                       type="button"
                       variant="outline"
                       size="icon"
-                      onClick={() => removeEntry(index)}
+                      onClick={() => promptDeleteEntry(index)}
                     >
                       <Trash2 className="h-4 w-4" />
                     </Button>
@@ -320,74 +802,100 @@ const TimesheetForm = ({ onSuccess }: { onSuccess: () => void }) => {
             </Card>
           ))}
         </div>
-      </div>
+      </Card>
 
       <Separator />
 
-      <div>
-        <div className="flex items-center justify-between mb-4">
-          <h3 className="text-lg font-semibold">Materieel</h3>
-          <Button type="button" size="sm" variant="outline" onClick={addMachineUsage}>
-            <Plus className="h-4 w-4 mr-2" />
-            Toevoegen
-          </Button>
+      <Card className="p-6 border border-blue-300">
+        <div className="mb-4">
+          <h3 className="text-base font-semibold">Materieel</h3>
         </div>
 
         <div className="space-y-3">
           {machineUsages.map((usage, index) => (
             <Card key={index} className="p-4">
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                <div className="space-y-2">
-                  <Label>Machine</Label>
-                  <Select
-                    value={usage.machine_id}
-                    onValueChange={(value) => updateMachineUsage(index, 'machine_id', value)}
-                  >
-                    <SelectTrigger>
-                      <SelectValue placeholder="Selecteer" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {machines.map((m) => (
-                        <SelectItem key={m.id} value={m.id}>{m.name}</SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="space-y-2">
-                  <Label>Aantal uren</Label>
-                  <Input
-                    type="number"
-                    step="0.5"
-                    min="0"
-                    value={usage.qty_hours}
-                    onChange={(e) => updateMachineUsage(index, 'qty_hours', parseFloat(e.target.value))}
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label>Aantal dagen</Label>
-                  <div className="flex gap-2">
+              <div className="space-y-3">
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                  <div className="space-y-2">
+                    <Label>Machine</Label>
+                    <Select
+                      value={usage.machine_id}
+                      onValueChange={(value) => updateMachineUsage(index, 'machine_id', value)}
+                      disabled={usage.confirmed}
+                    >
+                      <SelectTrigger>
+                        <SelectValue placeholder="Selecteer" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {machines.map((m) => (
+                          <SelectItem key={m.id} value={m.id}>{m.name}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="space-y-2">
+                    <Label>Uren</Label>
+                    <Input
+                      type="number"
+                      step="0.5"
+                      min="0"
+                      value={usage.qty_hours}
+                      onChange={(e) => updateMachineUsage(index, 'qty_hours', parseFloat(e.target.value) || 0)}
+                      placeholder="0"
+                      disabled={usage.confirmed}
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label>Dagen (8 uur)</Label>
                     <Input
                       type="number"
                       step="0.5"
                       min="0"
                       value={usage.qty_days}
-                      onChange={(e) => updateMachineUsage(index, 'qty_days', parseFloat(e.target.value))}
+                      onChange={(e) => updateMachineUsage(index, 'qty_days', parseFloat(e.target.value) || 0)}
+                      placeholder="0"
+                      disabled={usage.confirmed}
                     />
+                  </div>
+                </div>
+                {(usage.machine_id && (usage.qty_hours > 0 || usage.qty_days > 0)) && (
+                  <div className="flex gap-2 justify-end">
                     <Button
                       type="button"
                       variant="outline"
-                      size="icon"
+                      size="sm"
                       onClick={() => removeMachineUsage(index)}
                     >
-                      <Trash2 className="h-4 w-4" />
+                      <Trash2 className="h-4 w-4 mr-2" />
+                      Verwijderen
                     </Button>
+                    {usage.confirmed ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => editMachineUsage(index)}
+                      >
+                        <Check className="h-4 w-4 mr-2" />
+                        Aanpassen
+                      </Button>
+                    ) : (
+                      <Button
+                        type="button"
+                        size="sm"
+                        onClick={() => confirmMachineUsagePrompt(index)}
+                      >
+                        <Check className="h-4 w-4 mr-2" />
+                        Bevestigen
+                      </Button>
+                    )}
                   </div>
-                </div>
+                )}
               </div>
             </Card>
           ))}
         </div>
-      </div>
+      </Card>
 
       <div className="space-y-2">
         <Label htmlFor="notes">Opmerkingen</Label>
@@ -423,6 +931,829 @@ const TimesheetForm = ({ onSuccess }: { onSuccess: () => void }) => {
           Indienen
         </Button>
       </div>
+
+      {/* Bevestigingsdialoog voor medewerker toevoegen */}
+      <AlertDialog open={showEntryConfirm} onOpenChange={setShowEntryConfirm}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle className="flex items-center gap-2">
+              <AlertTriangle className="h-5 w-5 text-amber-500" />
+              Medewerker toevoegen bevestigen
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              Vul het aantal uren in en bevestig de gegevens:
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+
+          {pendingEntryIndex !== null && entries[pendingEntryIndex] && (
+            <div className="space-y-4 max-h-[60vh] overflow-y-auto">
+              <div className="bg-muted p-4 rounded-lg space-y-2">
+                <div className="flex justify-between">
+                  <span className="font-semibold">Medewerker:</span>
+                  <span>
+                    {staff.find(s => s.id === entries[pendingEntryIndex].staff_id)?.full_name || 'Onbekend'}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="font-semibold">Functie:</span>
+                  <span>
+                    {functions.find(f => f.id === entries[pendingEntryIndex].function_id)?.label || 'Onbekend'}
+                  </span>
+                </div>
+              </div>
+
+              <div className="space-y-3">
+                <Label className="font-semibold">Aantal uren</Label>
+                {tempHoursConfirmed ? (
+                  <Card className="p-3 bg-green-50 border-green-200">
+                    <div className="flex items-center justify-between">
+                      <div className="flex-1">
+                        <div className="flex items-center gap-2">
+                          <Check className="h-4 w-4 text-green-600" />
+                          <span className="font-medium">Uren:</span>
+                          <span className="font-semibold">{tempHours} uur</span>
+                        </div>
+                      </div>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="h-8"
+                        onClick={() => setTempHoursConfirmed(false)}
+                      >
+                        <Pencil className="h-4 w-4 mr-1" />
+                        Aanpassen
+                      </Button>
+                    </div>
+                  </Card>
+                ) : (
+                  <div className="space-y-2 p-3 bg-blue-50 border border-blue-200 rounded-lg">
+                    <Input
+                      id="hours-input"
+                      type="number"
+                      step="0.5"
+                      min="0"
+                      max="24"
+                      value={tempHours}
+                      onChange={(e) => setTempHours(parseFloat(e.target.value) || 0)}
+                      autoFocus
+                      placeholder="Bijv. 8"
+                      className="text-lg h-12"
+                    />
+                    {tempHours > 0 && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        onClick={() => {
+                          setTempHoursConfirmed(true);
+                          toast({ title: 'Uren bevestigd', description: `${tempHours} uur toegevoegd` });
+                        }}
+                        className="w-full"
+                      >
+                        <Check className="h-4 w-4 mr-2" />
+                        Aantal uren toevoegen
+                      </Button>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              <div className="space-y-3">
+                <Label className="font-semibold">Pauze (minuten)</Label>
+                {tempBreakConfirmed ? (
+                  <Card className="p-3 bg-green-50 border-green-200">
+                    <div className="flex items-center justify-between">
+                      <div className="flex-1">
+                        <div className="flex items-center gap-2">
+                          <Check className="h-4 w-4 text-green-600" />
+                          <span className="font-medium">Pauze:</span>
+                          <span className="font-semibold">{tempBreakMinutes} minuten</span>
+                        </div>
+                      </div>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="h-8"
+                        onClick={() => setTempBreakConfirmed(false)}
+                      >
+                        <Pencil className="h-4 w-4 mr-1" />
+                        Aanpassen
+                      </Button>
+                    </div>
+                  </Card>
+                ) : (
+                  <div className="space-y-2 p-3 bg-blue-50 border border-blue-200 rounded-lg">
+                    <Input
+                      id="break-input"
+                      type="number"
+                      step="15"
+                      min="0"
+                      max="120"
+                      value={tempBreakMinutes}
+                      onChange={(e) => setTempBreakMinutes(parseFloat(e.target.value) || 0)}
+                      placeholder="Bijv. 30"
+                      className="text-lg h-12"
+                    />
+                    {tempBreakMinutes > 0 && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        onClick={() => {
+                          setTempBreakConfirmed(true);
+                          toast({ title: 'Pauze bevestigd', description: `${tempBreakMinutes} minuten toegevoegd` });
+                        }}
+                        className="w-full"
+                      >
+                        <Check className="h-4 w-4 mr-2" />
+                        Pauze toevoegen
+                      </Button>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              <Separator />
+
+              <div className="space-y-3">
+                <div className="flex items-center space-x-2">
+                  <Checkbox
+                    id="overtime-enable"
+                    checked={tempOvertimeEnabled}
+                    onCheckedChange={(checked) => {
+                      setTempOvertimeEnabled(!!checked);
+                      if (!checked) {
+                        setTempOvertimeDay('');
+                        setTempOvertimeHours(0);
+                      }
+                    }}
+                  />
+                  <Label htmlFor="overtime-enable" className="font-semibold cursor-pointer">
+                    Overuren (optioneel)
+                  </Label>
+                </div>
+
+                {tempOvertimeEntries.length > 0 && (
+                  <div className="space-y-2">
+                    {tempOvertimeEntries.map((overtime, idx) => (
+                      <Card key={idx} className="p-3 bg-amber-50 border-amber-200">
+                        <div className="flex items-center justify-between">
+                          <div className="flex-1">
+                            <div className="flex items-center gap-2">
+                              <Check className="h-4 w-4 text-amber-600" />
+                              <span className="font-medium">{getDayLabel(overtime.day)}</span>
+                              <span className="text-sm text-muted-foreground">•</span>
+                              <span className="font-semibold">{overtime.hours} uur</span>
+                              <span className="text-sm text-amber-700">
+                                (+{getOvertimePercentage(overtime.day)}%)
+                              </span>
+                            </div>
+                          </div>
+                          <div className="flex gap-1">
+                            <TooltipProvider>
+                              <Tooltip>
+                                <TooltipTrigger asChild>
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="icon"
+                                    className="h-8 w-8"
+                                    onClick={() => {
+                                      // Populate form with existing values for editing
+                                      setTempOvertimeDay(overtime.day);
+                                      setTempOvertimeHours(overtime.hours);
+                                      setTempOvertimeEnabled(true);
+                                      // Remove the entry
+                                      removeOvertimeEntry(idx);
+                                    }}
+                                  >
+                                    <Pencil className="h-4 w-4" />
+                                  </Button>
+                                </TooltipTrigger>
+                                <TooltipContent>
+                                  <p>Aanpassen</p>
+                                </TooltipContent>
+                              </Tooltip>
+                            </TooltipProvider>
+                            <TooltipProvider>
+                              <Tooltip>
+                                <TooltipTrigger asChild>
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="icon"
+                                    className="h-8 w-8"
+                                    onClick={() => removeOvertimeEntry(idx)}
+                                  >
+                                    <Trash2 className="h-4 w-4" />
+                                  </Button>
+                                </TooltipTrigger>
+                                <TooltipContent>
+                                  <p>Verwijderen</p>
+                                </TooltipContent>
+                              </Tooltip>
+                            </TooltipProvider>
+                          </div>
+                        </div>
+                      </Card>
+                    ))}
+                  </div>
+                )}
+
+                {tempOvertimeEnabled && (
+                  <div className="space-y-3 p-3 bg-amber-50 border border-amber-200 rounded-lg">
+                    <div className="space-y-2">
+                      <Label htmlFor="overtime-day">Dag</Label>
+                      <Select value={tempOvertimeDay} onValueChange={setTempOvertimeDay}>
+                        <SelectTrigger id="overtime-day">
+                          <SelectValue placeholder="Selecteer dag" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="MONDAY">Maandag (+25%)</SelectItem>
+                          <SelectItem value="TUESDAY">Dinsdag (+25%)</SelectItem>
+                          <SelectItem value="WEDNESDAY">Woensdag (+25%)</SelectItem>
+                          <SelectItem value="THURSDAY">Donderdag (+25%)</SelectItem>
+                          <SelectItem value="FRIDAY">Vrijdag (+25%)</SelectItem>
+                          <SelectItem value="SATURDAY">Zaterdag (+50%)</SelectItem>
+                          <SelectItem value="SUNDAY">Zondag (+100%)</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+
+                    <div className="space-y-2">
+                      <Label htmlFor="overtime-hours">Aantal overuren</Label>
+                      <Input
+                        id="overtime-hours"
+                        type="number"
+                        step="0.5"
+                        min="0"
+                        max="24"
+                        value={tempOvertimeHours}
+                        onChange={(e) => setTempOvertimeHours(parseFloat(e.target.value) || 0)}
+                      />
+                    </div>
+
+                    {tempOvertimeDay && tempOvertimeHours > 0 && (
+                      <div className="text-sm text-amber-900 bg-amber-100 p-2 rounded">
+                        <strong>Toeslag:</strong> {tempOvertimeHours} uur × +{getOvertimePercentage(tempOvertimeDay)}%
+                      </div>
+                    )}
+
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={addOvertimeEntry}
+                      className="w-full"
+                    >
+                      <Plus className="h-4 w-4 mr-2" />
+                      Overuren toevoegen
+                    </Button>
+                  </div>
+                )}
+              </div>
+
+              <Separator />
+
+              <div className="space-y-3">
+                <div className="flex items-center space-x-2">
+                  <Checkbox
+                    id="machines-enable"
+                    checked={tempMachinesEnabled}
+                    onCheckedChange={(checked) => {
+                      setTempMachinesEnabled(!!checked);
+                      if (!checked) {
+                        setTempMachines([]);
+                        setTempMachineId('');
+                        setTempMachineHours(0);
+                        setTempMachineDays(0);
+                      }
+                    }}
+                  />
+                  <Label htmlFor="machines-enable" className="font-semibold cursor-pointer">
+                    Machines/Materieel (optioneel)
+                  </Label>
+                </div>
+
+                {tempMachines.length > 0 && (
+                  <div className="space-y-2">
+                    {tempMachines.map((machine, idx) => (
+                      <Card key={idx} className="p-3 bg-amber-50 border-amber-200">
+                        <div className="flex items-center justify-between">
+                          <div className="flex-1">
+                            <div className="flex items-center gap-2">
+                              <Check className="h-4 w-4 text-amber-600" />
+                              <span className="font-medium">
+                                {machines.find(m => m.id === machine.machine_id)?.name || 'Onbekend'}
+                              </span>
+                              <span className="text-sm text-muted-foreground">•</span>
+                              {machine.qty_hours > 0 && (
+                                <span className="font-semibold">{machine.qty_hours} uur</span>
+                              )}
+                              {machine.qty_hours > 0 && machine.qty_days > 0 && (
+                                <span className="text-sm text-muted-foreground">•</span>
+                              )}
+                              {machine.qty_days > 0 && (
+                                <span className="font-semibold">{machine.qty_days} dagen</span>
+                              )}
+                            </div>
+                          </div>
+                          <div className="flex gap-1">
+                            <TooltipProvider>
+                              <Tooltip>
+                                <TooltipTrigger asChild>
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="icon"
+                                    className="h-8 w-8"
+                                    onClick={() => {
+                                      setTempMachineId(machine.machine_id);
+                                      setTempMachineHours(machine.qty_hours);
+                                      setTempMachineDays(machine.qty_days);
+                                      setTempMachinesEnabled(true);
+                                      removeTempMachine(idx);
+                                    }}
+                                  >
+                                    <Pencil className="h-4 w-4" />
+                                  </Button>
+                                </TooltipTrigger>
+                                <TooltipContent>
+                                  <p>Aanpassen</p>
+                                </TooltipContent>
+                              </Tooltip>
+                            </TooltipProvider>
+                            <TooltipProvider>
+                              <Tooltip>
+                                <TooltipTrigger asChild>
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="icon"
+                                    className="h-8 w-8"
+                                    onClick={() => removeTempMachine(idx)}
+                                  >
+                                    <Trash2 className="h-4 w-4" />
+                                  </Button>
+                                </TooltipTrigger>
+                                <TooltipContent>
+                                  <p>Verwijderen</p>
+                                </TooltipContent>
+                              </Tooltip>
+                            </TooltipProvider>
+                          </div>
+                        </div>
+                      </Card>
+                    ))}
+                  </div>
+                )}
+
+                {tempMachinesEnabled && (
+                  <div className="space-y-3 p-3 bg-amber-50 border border-amber-200 rounded-lg">
+                    <div className="space-y-2">
+                      <Label htmlFor="machine-select">Machine</Label>
+                      <Select value={tempMachineId} onValueChange={setTempMachineId}>
+                        <SelectTrigger id="machine-select">
+                          <SelectValue placeholder="Selecteer machine" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {machines.map((m) => (
+                            <SelectItem key={m.id} value={m.id}>{m.name}</SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <div className="space-y-2">
+                        <Label htmlFor="machine-hours">Uren</Label>
+                        <Input
+                          id="machine-hours"
+                          type="number"
+                          step="0.5"
+                          min="0"
+                          value={tempMachineHours}
+                          onChange={(e) => setTempMachineHours(parseFloat(e.target.value) || 0)}
+                          placeholder="0"
+                        />
+                      </div>
+                      <div className="space-y-2">
+                        <Label htmlFor="machine-days">Dagen (8 uur)</Label>
+                        <Input
+                          id="machine-days"
+                          type="number"
+                          step="0.5"
+                          min="0"
+                          value={tempMachineDays}
+                          onChange={(e) => setTempMachineDays(parseFloat(e.target.value) || 0)}
+                          placeholder="0"
+                        />
+                      </div>
+                    </div>
+
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={addTempMachine}
+                      className="w-full"
+                    >
+                      <Plus className="h-4 w-4 mr-2" />
+                      Machine toevoegen
+                    </Button>
+                  </div>
+                )}
+              </div>
+
+              <Separator />
+
+              <div className="space-y-3">
+                <div className="flex items-center space-x-2">
+                  <Checkbox
+                    id="notes-enable"
+                    checked={tempNotesEnabled}
+                    onCheckedChange={(checked) => {
+                      setTempNotesEnabled(!!checked);
+                      if (!checked) {
+                        setTempEntryNotes('');
+                      }
+                    }}
+                  />
+                  <Label htmlFor="notes-enable" className="font-semibold cursor-pointer">
+                    Bijzonderheden (optioneel)
+                  </Label>
+                </div>
+
+                {tempNotesEnabled && (
+                  <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg">
+                    <Textarea
+                      id="entry-notes-input"
+                      placeholder="Bijzonderheden voor deze medewerker..."
+                      value={tempEntryNotes}
+                      onChange={(e) => setTempEntryNotes(e.target.value)}
+                      rows={2}
+                      className="bg-white"
+                    />
+                  </div>
+                )}
+              </div>
+
+              <div className="bg-amber-50 border border-amber-200 p-3 rounded-lg">
+                <p className="text-sm text-amber-900">
+                  Je wilt <strong>{staff.find(s => s.id === entries[pendingEntryIndex].staff_id)?.full_name}</strong> als <strong>{functions.find(f => f.id === entries[pendingEntryIndex].function_id)?.label}</strong> voor <strong>{tempHours} uur</strong> registreren
+                  {tempOvertimeEntries.length > 0 && (
+                    <> met <strong>{tempOvertimeEntries.length} overuren dag(en)</strong></>
+                  )}
+                  {tempMachines.length > 0 && <> en <strong>{tempMachines.length} machine(s)</strong></>}. Is dit correct?
+                </p>
+              </div>
+            </div>
+          )}
+
+          <AlertDialogFooter>
+            <AlertDialogCancel onClick={cancelEntry}>
+              Annuleren
+            </AlertDialogCancel>
+            <AlertDialogAction onClick={confirmEntry}>
+              Bevestigen
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* Success scherm na medewerker toevoegen */}
+      <AlertDialog open={showEntrySuccess} onOpenChange={setShowEntrySuccess}>
+        <AlertDialogContent className="sm:max-w-md">
+          <AlertDialogHeader>
+            <AlertDialogTitle className="flex items-center gap-2 text-green-600">
+              <Check className="h-6 w-6" />
+              Medewerker succesvol toegevoegd!
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              <strong>{lastAddedStaffName}</strong> is toegevoegd aan de dagstaat
+              {tempMachines.length > 0 && <> met <strong>{tempMachines.length} machine(s)</strong></>}.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+
+          <div className="space-y-3 py-4">
+            <div className="bg-green-50 border border-green-200 p-4 rounded-lg">
+              <div className="flex items-start gap-3">
+                <Check className="h-5 w-5 text-green-600 mt-0.5" />
+                <div className="flex-1">
+                  <p className="font-medium text-green-900">Gegevens opgeslagen</p>
+                  <p className="text-sm text-green-700 mt-1">
+                    De medewerker en eventuele machines zijn tijdelijk opgeslagen.
+                    Vergeet niet de dagstaat op te slaan of in te dienen.
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <div className="text-sm text-muted-foreground">
+              Wat wil je nu doen?
+            </div>
+          </div>
+
+          <AlertDialogFooter className="flex-col sm:flex-col gap-2">
+            <Button
+              onClick={handleAddAnother}
+              className="w-full"
+              size="lg"
+            >
+              <Plus className="mr-2 h-5 w-5" />
+              Nog een medewerker toevoegen
+            </Button>
+            <Button
+              onClick={handleFinishAdding}
+              variant="outline"
+              className="w-full"
+              size="lg"
+            >
+              Klaar, terug naar dagstaten
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* Bevestigingsdialoog voor overuren toevoegen */}
+      <AlertDialog open={showOvertimeConfirm} onOpenChange={setShowOvertimeConfirm}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle className="flex items-center gap-2">
+              <Check className="h-5 w-5 text-green-600" />
+              Overuren bevestigen
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              Je staat op het punt om de volgende overuren toe te voegen:
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+
+          <div className="bg-amber-50 border border-amber-200 p-4 rounded-lg space-y-2">
+            <div className="flex justify-between">
+              <span className="font-semibold">Dag:</span>
+              <span>{getDayLabel(tempOvertimeDay)}</span>
+            </div>
+            <div className="flex justify-between">
+              <span className="font-semibold">Aantal uren:</span>
+              <span>{tempOvertimeHours} uur</span>
+            </div>
+            <div className="flex justify-between">
+              <span className="font-semibold">Toeslag:</span>
+              <span className="text-amber-700 font-semibold">+{getOvertimePercentage(tempOvertimeDay)}%</span>
+            </div>
+          </div>
+
+          <AlertDialogDescription className="text-sm text-muted-foreground">
+            Weet je zeker dat je deze overuren wilt toevoegen? Je kunt daarna nog meer overuren voor andere dagen toevoegen.
+          </AlertDialogDescription>
+
+          <AlertDialogFooter>
+            <AlertDialogCancel onClick={cancelOvertimeEntry}>
+              Annuleren
+            </AlertDialogCancel>
+            <AlertDialogAction onClick={confirmOvertimeEntry}>
+              Bevestigen en toevoegen
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* Bevestigingsdialoog voor machine toevoegen */}
+      <AlertDialog open={showMachineAddConfirm} onOpenChange={setShowMachineAddConfirm}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle className="flex items-center gap-2">
+              <Check className="h-5 w-5 text-green-600" />
+              Machine/Materieel bevestigen
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              Je staat op het punt om het volgende materieel toe te voegen:
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+
+          <div className="bg-amber-50 border border-amber-200 p-4 rounded-lg space-y-2">
+            <div className="flex justify-between">
+              <span className="font-semibold">Machine:</span>
+              <span>{machines.find(m => m.id === tempMachineId)?.name || 'Onbekend'}</span>
+            </div>
+            {tempMachineHours > 0 && (
+              <div className="flex justify-between">
+                <span className="font-semibold">Uren:</span>
+                <span>{tempMachineHours} uur</span>
+              </div>
+            )}
+            {tempMachineDays > 0 && (
+              <div className="flex justify-between">
+                <span className="font-semibold">Dagen:</span>
+                <span>{tempMachineDays} dagen</span>
+              </div>
+            )}
+          </div>
+
+          <AlertDialogDescription className="text-sm text-muted-foreground">
+            Weet je zeker dat je dit materieel wilt toevoegen? Je kunt daarna nog meer materieel toevoegen.
+          </AlertDialogDescription>
+
+          <AlertDialogFooter>
+            <AlertDialogCancel onClick={cancelAddTempMachine}>
+              Annuleren
+            </AlertDialogCancel>
+            <AlertDialogAction onClick={confirmAddTempMachine}>
+              Bevestigen en toevoegen
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* Bevestigingsdialoog voor machine toevoegen */}
+      <AlertDialog open={showMachineConfirm} onOpenChange={setShowMachineConfirm}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle className="flex items-center gap-2">
+              <AlertTriangle className="h-5 w-5 text-amber-500" />
+              Machine toevoegen bevestigen
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              Je staat op het punt om het volgende materieel toe te voegen aan de dagstaat:
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+
+          {pendingMachineIndex !== null && machineUsages[pendingMachineIndex] && (
+            <div className="bg-muted p-4 rounded-lg space-y-2">
+              <div className="flex justify-between">
+                <span className="font-semibold">Machine:</span>
+                <span>
+                  {machines.find(m => m.id === machineUsages[pendingMachineIndex].machine_id)?.name || 'Onbekend'}
+                </span>
+              </div>
+              {machineUsages[pendingMachineIndex].qty_hours > 0 && (
+                <div className="flex justify-between">
+                  <span className="font-semibold">Aantal uren:</span>
+                  <span>{machineUsages[pendingMachineIndex].qty_hours}</span>
+                </div>
+              )}
+              {machineUsages[pendingMachineIndex].qty_days > 0 && (
+                <div className="flex justify-between">
+                  <span className="font-semibold">Aantal dagen:</span>
+                  <span>{machineUsages[pendingMachineIndex].qty_days}</span>
+                </div>
+              )}
+            </div>
+          )}
+
+          <AlertDialogDescription className="text-sm text-muted-foreground">
+            Weet je zeker dat deze gegevens correct zijn?
+          </AlertDialogDescription>
+
+          <AlertDialogFooter>
+            <AlertDialogCancel onClick={cancelMachineUsage}>
+              Annuleren
+            </AlertDialogCancel>
+            <AlertDialogAction onClick={confirmMachineUsage}>
+              Bevestigen
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* Success scherm na overuren toevoegen */}
+      <AlertDialog open={showOvertimeSuccess} onOpenChange={setShowOvertimeSuccess}>
+        <AlertDialogContent className="sm:max-w-md">
+          <AlertDialogHeader>
+            <AlertDialogTitle className="flex items-center gap-2 text-green-600">
+              <Check className="h-6 w-6" />
+              Overuren succesvol toegevoegd!
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              De overuren zijn toegevoegd aan de medewerker.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+
+          <div className="space-y-3 py-4">
+            <div className="bg-green-50 border border-green-200 p-4 rounded-lg">
+              <div className="flex items-start gap-3">
+                <Check className="h-5 w-5 text-green-600 mt-0.5" />
+                <div className="flex-1">
+                  <p className="font-medium text-green-900">Gegevens opgeslagen</p>
+                  <p className="text-sm text-green-700 mt-1">
+                    De overuren zijn tijdelijk opgeslagen.
+                    Vergeet niet de dagstaat op te slaan of in te dienen.
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <div className="text-sm text-muted-foreground">
+              Wat wil je nu doen?
+            </div>
+          </div>
+
+          <AlertDialogFooter className="flex-col sm:flex-col gap-2">
+            <Button
+              onClick={() => {
+                setShowOvertimeSuccess(false);
+                setTempOvertimeEnabled(true);
+              }}
+              className="w-full"
+              size="lg"
+            >
+              <Plus className="mr-2 h-5 w-5" />
+              Nog meer overuren toevoegen
+            </Button>
+            <Button
+              onClick={() => {
+                setShowOvertimeSuccess(false);
+                setTempOvertimeEnabled(false);
+              }}
+              variant="outline"
+              className="w-full"
+              size="lg"
+            >
+              Klaar, terug naar dagstaten
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* Success scherm na machine toevoegen */}
+      <AlertDialog open={showMachineSuccess} onOpenChange={setShowMachineSuccess}>
+        <AlertDialogContent className="sm:max-w-md">
+          <AlertDialogHeader>
+            <AlertDialogTitle className="flex items-center gap-2 text-green-600">
+              <Check className="h-6 w-6" />
+              Machine succesvol toegevoegd!
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              Het materieel is toegevoegd aan de dagstaat.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+
+          <div className="space-y-3 py-4">
+            <div className="bg-green-50 border border-green-200 p-4 rounded-lg">
+              <div className="flex items-start gap-3">
+                <Check className="h-5 w-5 text-green-600 mt-0.5" />
+                <div className="flex-1">
+                  <p className="font-medium text-green-900">Gegevens opgeslagen</p>
+                  <p className="text-sm text-green-700 mt-1">
+                    Het materieel is tijdelijk opgeslagen.
+                    Vergeet niet de dagstaat op te slaan of in te dienen.
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <div className="text-sm text-muted-foreground">
+              Wat wil je nu doen?
+            </div>
+          </div>
+
+          <AlertDialogFooter className="flex-col sm:flex-col gap-2">
+            <Button
+              onClick={() => {
+                setShowMachineSuccess(false);
+                setTempMachinesEnabled(true);
+              }}
+              className="w-full"
+              size="lg"
+            >
+              <Plus className="mr-2 h-5 w-5" />
+              Nog meer machines/materieel toevoegen
+            </Button>
+            <Button
+              onClick={() => {
+                setShowMachineSuccess(false);
+                setTempMachinesEnabled(false);
+              }}
+              variant="outline"
+              className="w-full"
+              size="lg"
+            >
+              Klaar, terug naar dagstaat
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* Delete Entry Confirmation Dialog */}
+      <AlertDialog open={showDeleteEntryConfirm} onOpenChange={setShowDeleteEntryConfirm}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Medewerker verwijderen</AlertDialogTitle>
+            <AlertDialogDescription>
+              Weet je zeker dat je deze medewerker wilt verwijderen van de dagstaat?
+              Deze actie kan niet ongedaan worden gemaakt.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel onClick={cancelDeleteEntry}>
+              Annuleren
+            </AlertDialogCancel>
+            <AlertDialogAction onClick={confirmDeleteEntry} className="bg-destructive text-destructive-foreground hover:bg-destructive/90">
+              Verwijderen
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 };
