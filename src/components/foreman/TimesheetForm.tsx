@@ -435,7 +435,7 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
 
     // Zorg ervoor dat er altijd minimaal één lege entry overblijft
     if (newEntries.length === 0) {
-      setEntries([{ staff_id: '', function_id: '', hours_decimal: 0, break_minutes: 0, notes: '', overtime_entries: [] }]);
+      setEntries([{ staff_id: '', function_id: '', hours_decimal: 0, break_minutes: 0, notes: '' }]);
     } else {
       setEntries(newEntries);
     }
@@ -746,7 +746,7 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
       setDate(new Date().toISOString().split('T')[0]);
       setLocationId('');
       setNotes('');
-      setEntries([{ staff_id: '', function_id: '', hours_decimal: 0, break_minutes: 0, notes: '', overtime_entries: [] }]);
+      setEntries([{ staff_id: '', function_id: '', hours_decimal: 0, break_minutes: 0, notes: '' }]);
       setMachineUsages([{ machine_id: '', qty_hours: 0, qty_days: 0, notes: '', confirmed: false }]);
 
       onSuccess();
@@ -775,7 +775,7 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
     setDate(new Date().toISOString().split('T')[0]);
     setLocationId('');
     setNotes('');
-    setEntries([{ staff_id: '', function_id: '', hours_decimal: 0, break_minutes: 0, notes: '', overtime_entries: [] }]);
+    setEntries([{ staff_id: '', function_id: '', hours_decimal: 0, break_minutes: 0, notes: '' }]);
     setMachineUsages([{ machine_id: '', qty_hours: 0, qty_days: 0, notes: '', confirmed: false }]);
     toast({
       title: 'Formulier gewist',
@@ -1799,11 +1799,15 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
 
           <AlertDialogFooter className="flex-col sm:flex-col gap-2">
             <Button
-              onClick={() => setShowOvertimeSuccess(false)}
+              onClick={() => {
+                setShowOvertimeSuccess(false);
+                setTempOvertimeEnabled(false);
+              }}
+              variant="outline"
               className="w-full"
               size="lg"
             >
-              Klaar
+              Klaar, terug naar dagstaat
             </Button>
           </AlertDialogFooter>
         </AlertDialogContent>
