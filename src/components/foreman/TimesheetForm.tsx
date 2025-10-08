@@ -117,6 +117,9 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
   const [pendingMachineIndex, setPendingMachineIndex] = useState<number | null>(null);
   const [showDeleteEntryConfirm, setShowDeleteEntryConfirm] = useState(false);
   const [pendingDeleteEntryIndex, setPendingDeleteEntryIndex] = useState<number | null>(null);
+  const [showOvertimeConfirm, setShowOvertimeConfirm] = useState(false);
+  const [showOvertimeSuccess, setShowOvertimeSuccess] = useState(false);
+  const [tempOvertimeConfirmed, setTempOvertimeConfirmed] = useState(false);
 
   useEffect(() => {
     fetchData();
@@ -316,6 +319,16 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
   };
 
   const confirmEntry = () => {
+    // Validatie: controleer of uren zijn ingevuld
+    if (tempHours <= 0) {
+      toast({
+        title: 'Validatiefout',
+        description: 'Vul het aantal uren in en klik op "Aantal uren toevoegen"',
+        variant: 'destructive',
+      });
+      return;
+    }
+
     if (pendingEntryIndex !== null) {
       const newEntries = [...entries];
       newEntries[pendingEntryIndex].hours_decimal = tempHours;
@@ -353,6 +366,7 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
     setTempOvertimeDay('');
     setTempOvertimeHours(0);
     setTempOvertimeEnabled(false);
+    setTempOvertimeConfirmed(false);
     setTempHoursConfirmed(false);
     setTempBreakConfirmed(false);
     setLastAddedStaffName('');
@@ -374,6 +388,7 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
     setTempOvertimeDay('');
     setTempOvertimeHours(0);
     setTempOvertimeEnabled(false);
+    setTempOvertimeConfirmed(false);
     setTempHoursConfirmed(false);
     setTempBreakConfirmed(false);
     setLastAddedStaffName('');
@@ -400,10 +415,10 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
     setPendingEntryIndex(null);
     setTempEntryNotes('');
     setTempMachines([]);
-    setTempOvertimeEntries([]);
     setTempOvertimeDay('');
     setTempOvertimeHours(0);
     setTempOvertimeEnabled(false);
+    setTempOvertimeConfirmed(false);
     setTempHoursConfirmed(false);
     setTempBreakConfirmed(false);
   };
@@ -439,7 +454,7 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
     setPendingDeleteEntryIndex(null);
   };
 
-  const confirmOvertimeSettings = () => {
+  const promptOvertimeConfirm = () => {
     if (!tempOvertimeDay || tempOvertimeHours <= 0) {
       toast({
         title: 'Validatiefout',
@@ -449,16 +464,32 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
       return;
     }
 
-    toast({
-      title: 'Overuren toegevoegd',
-      description: `${tempOvertimeHours} uur op ${getDayLabel(tempOvertimeDay)}`,
-    });
+    setShowOvertimeConfirm(true);
+  };
+
+  const confirmOvertimeSettings = () => {
+    setTempOvertimeConfirmed(true);
+    setShowOvertimeConfirm(false);
+    setShowOvertimeSuccess(true);
+  };
+
+  const cancelOvertimeSettings = () => {
+    setShowOvertimeConfirm(false);
   };
 
   const clearOvertimeSettings = () => {
     setTempOvertimeDay('');
     setTempOvertimeHours(0);
     setTempOvertimeEnabled(false);
+    setTempOvertimeConfirmed(false);
+  };
+
+  const editOvertimeSettings = () => {
+    setTempOvertimeConfirmed(false);
+    toast({
+      title: 'Overuren aanpassen',
+      description: 'Je kunt nu de gegevens aanpassen en opnieuw bevestigen',
+    });
   };
 
   const addTempMachine = () => {
@@ -1149,6 +1180,7 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
                       if (!checked) {
                         setTempOvertimeDay('');
                         setTempOvertimeHours(0);
+                        setTempOvertimeConfirmed(false);
                       }
                     }}
                   />
@@ -1157,8 +1189,34 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
                   </Label>
                 </div>
 
+                {tempOvertimeEnabled && tempOvertimeConfirmed && (
+                  <Card className="p-3 bg-green-50 border-green-200">
+                    <div className="flex items-center justify-between">
+                      <div className="flex-1">
+                        <div className="flex items-center gap-2">
+                          <Check className="h-4 w-4 text-green-600" />
+                          <span className="font-medium">Overuren:</span>
+                          <span className="font-semibold">{tempOvertimeHours} uur op {getDayLabel(tempOvertimeDay)}</span>
+                        </div>
+                        <div className="text-sm text-green-700 mt-1">
+                          Toeslag: {tempOvertimeHours} uur × +{getOvertimePercentage(tempOvertimeDay)}%
+                        </div>
+                      </div>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="h-8"
+                        onClick={editOvertimeSettings}
+                      >
+                        <Pencil className="h-4 w-4 mr-1" />
+                        Aanpassen
+                      </Button>
+                    </div>
+                  </Card>
+                )}
 
-                {tempOvertimeEnabled && (
+                {tempOvertimeEnabled && !tempOvertimeConfirmed && (
                   <div className="space-y-3 p-3 bg-amber-50 border border-amber-200 rounded-lg">
                     <div className="space-y-2">
                       <Label htmlFor="overtime-day">Dag</Label>
@@ -1195,6 +1253,18 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
                       <div className="text-sm text-amber-900 bg-amber-100 p-2 rounded">
                         <strong>Toeslag:</strong> {tempOvertimeHours} uur × +{getOvertimePercentage(tempOvertimeDay)}%
                       </div>
+                    )}
+
+                    {tempOvertimeDay && tempOvertimeHours > 0 && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        onClick={promptOvertimeConfirm}
+                        className="w-full"
+                      >
+                        <Check className="h-4 w-4 mr-2" />
+                        Overuren bevestigen
+                      </Button>
                     )}
                   </div>
                 )}
@@ -1401,7 +1471,7 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
             <AlertDialogCancel onClick={cancelEntry}>
               Annuleren
             </AlertDialogCancel>
-            <AlertDialogAction onClick={confirmEntry}>
+            <AlertDialogAction onClick={confirmEntry} disabled={tempHours <= 0}>
               Bevestigen
             </AlertDialogAction>
           </AlertDialogFooter>
@@ -1638,6 +1708,103 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
             <AlertDialogAction onClick={confirmDeleteEntry} className="bg-destructive text-destructive-foreground hover:bg-destructive/90">
               Verwijderen
             </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* Bevestigingsdialoog voor overuren */}
+      <AlertDialog open={showOvertimeConfirm} onOpenChange={setShowOvertimeConfirm}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle className="flex items-center gap-2">
+              <Check className="h-5 w-5 text-green-600" />
+              Overuren bevestigen
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              Je staat op het punt om de volgende overuren toe te voegen:
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+
+          <div className="bg-amber-50 border border-amber-200 p-4 rounded-lg space-y-2">
+            <div className="flex justify-between">
+              <span className="font-semibold">Dag:</span>
+              <span>{getDayLabel(tempOvertimeDay)}</span>
+            </div>
+            <div className="flex justify-between">
+              <span className="font-semibold">Aantal overuren:</span>
+              <span>{tempOvertimeHours} uur</span>
+            </div>
+            <div className="flex justify-between">
+              <span className="font-semibold">Toeslag:</span>
+              <span>{tempOvertimeHours} uur × +{getOvertimePercentage(tempOvertimeDay)}%</span>
+            </div>
+          </div>
+
+          <AlertDialogDescription className="text-sm text-muted-foreground">
+            Weet je zeker dat je deze overuren wilt toevoegen?
+          </AlertDialogDescription>
+
+          <AlertDialogFooter>
+            <AlertDialogCancel onClick={cancelOvertimeSettings}>
+              Annuleren
+            </AlertDialogCancel>
+            <AlertDialogAction onClick={confirmOvertimeSettings}>
+              Bevestigen en toevoegen
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* Success scherm na overuren toevoegen */}
+      <AlertDialog open={showOvertimeSuccess} onOpenChange={setShowOvertimeSuccess}>
+        <AlertDialogContent className="sm:max-w-md">
+          <AlertDialogHeader>
+            <AlertDialogTitle className="flex items-center gap-2 text-green-600">
+              <Check className="h-6 w-6" />
+              Overuren succesvol toegevoegd!
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              De overuren zijn toegevoegd aan deze medewerker.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+
+          <div className="space-y-3 py-4">
+            <div className="bg-green-50 border border-green-200 p-4 rounded-lg">
+              <div className="flex items-start gap-3">
+                <Check className="h-5 w-5 text-green-600 mt-0.5" />
+                <div className="flex-1">
+                  <p className="font-medium text-green-900">Gegevens opgeslagen</p>
+                  <p className="text-sm text-green-700 mt-1">
+                    De overuren zijn tijdelijk opgeslagen. Vergeet niet de dagstaat op te slaan of in te dienen.
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <div className="bg-amber-50 border border-amber-200 p-4 rounded-lg space-y-2">
+              <div className="flex justify-between">
+                <span className="font-semibold">Dag:</span>
+                <span>{getDayLabel(tempOvertimeDay)}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="font-semibold">Aantal overuren:</span>
+                <span>{tempOvertimeHours} uur</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="font-semibold">Toeslag:</span>
+                <span>+{getOvertimePercentage(tempOvertimeDay)}%</span>
+              </div>
+            </div>
+          </div>
+
+          <AlertDialogFooter className="flex-col sm:flex-col gap-2">
+            <Button
+              onClick={() => setShowOvertimeSuccess(false)}
+              className="w-full"
+              size="lg"
+            >
+              Klaar
+            </Button>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
