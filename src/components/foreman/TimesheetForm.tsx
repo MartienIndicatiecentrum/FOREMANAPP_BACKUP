@@ -130,6 +130,7 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
   const [zzpKvk, setZzpKvk] = useState('');
   const [zzpBtw, setZzpBtw] = useState('');
   const [savingNewStaff, setSavingNewStaff] = useState(false);
+  const [debugInfo, setDebugInfo] = useState<string>('');
 
   useEffect(() => {
     fetchData();
@@ -192,20 +193,85 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
 
   const fetchData = async () => {
     setLoading(true);
+    let debugLog = '';
     try {
-      const [locationsRes, staffRes, functionsRes, machinesRes] = await Promise.all([
+      // Check authentication status
+      const { data: { session }, error: sessionError } = await supabase.auth.getSession();
+      debugLog += `🔐 Auth: ${!!session ? 'YES' : 'NO'} | User: ${session?.user?.email || 'None'}\n`;
+      console.log('🔐 Auth Session:', {
+        authenticated: !!session,
+        user: session?.user?.email,
+        error: sessionError
+      });
+
+      // Query staff WITHOUT active filter to see all records
+      // Only select columns that are in the Supabase types
+      const staffRes = await supabase
+        .from('staff')
+        .select('id, full_name, active')
+        .order('full_name');
+
+      debugLog += `🔍 Query Status: ${staffRes.status || 'unknown'}\n`;
+      debugLog += `📊 Total Records: ${staffRes.data?.length || 0}\n`;
+      if (staffRes.error) {
+        debugLog += `❌ Error: ${staffRes.error.message}\n`;
+      }
+
+      console.log('🔍 RAW Staff Query Result:', {
+        data: staffRes.data,
+        error: staffRes.error,
+        count: staffRes.data?.length,
+        status: staffRes.status,
+        errorDetails: staffRes.error?.message,
+        errorHint: staffRes.error?.hint
+      });
+
+      // Fetch other data
+      const [locationsRes, functionsRes, machinesRes] = await Promise.all([
         supabase.from('locations').select('id, name, project:projects(name, client:clients(name))').eq('active', true),
-        supabase.from('staff').select('id, full_name').eq('active', true).order('full_name'),
         supabase.from('functions').select('id, code, label'),
         supabase.from('machines').select('id, name, unit').eq('active', true),
       ]);
 
       if (locationsRes.data) setLocations(locationsRes.data as any);
-      if (staffRes.data) setStaff(staffRes.data);
+
+      if (staffRes.data) {
+        // Filter active staff in frontend
+        const activeStaff = staffRes.data.filter((s: any) => s.active === true);
+        debugLog += `✅ Active Staff: ${activeStaff.length}\n`;
+        debugLog += `📋 Names: ${activeStaff.map(s => s.full_name).join(', ')}\n`;
+
+        console.log('✅ All Staff Count:', staffRes.data.length);
+        console.log('✅ Active Staff Count:', activeStaff.length);
+        console.log('📋 All Staff:', staffRes.data);
+        console.log('📋 Active Staff:', activeStaff);
+
+        // Check for duplicates
+        const names = activeStaff.map(s => s.full_name);
+        const duplicates = names.filter((name, index) => names.indexOf(name) !== index);
+        if (duplicates.length > 0) {
+          console.warn('⚠️ Duplicate staff names found:', duplicates);
+          debugLog += `⚠️ Duplicates: ${duplicates.join(', ')}\n`;
+        }
+
+        setStaff(activeStaff);
+      } else if (staffRes.error) {
+        console.error('❌ Staff Query Error:', staffRes.error);
+        toast({
+          title: 'RLS Policy Error',
+          description: `Kon medewerkers niet laden: ${staffRes.error.message}`,
+          variant: 'destructive',
+        });
+      }
+
       if (functionsRes.data) setFunctions(functionsRes.data);
       if (machinesRes.data) setMachines(machinesRes.data);
+
+      setDebugInfo(debugLog);
     } catch (error) {
-      console.error('Error fetching data:', error);
+      console.error('❌ Fatal Error fetching data:', error);
+      debugLog += `💥 Fatal Error: ${error}\n`;
+      setDebugInfo(debugLog);
       toast({
         title: 'Fout bij laden',
         description: 'Kon gegevens niet laden',
@@ -863,6 +929,29 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
 
   return (
     <div className="space-y-6">
+      {/* DEBUG PANEL - Shows staff query info */}
+      {debugInfo && (
+        <Card className="p-4 bg-blue-50 border-blue-300">
+          <div className="flex items-start justify-between">
+            <div>
+              <h4 className="font-semibold text-blue-900 mb-2">🔍 Debug Info (Staff Query)</h4>
+              <pre className="text-xs text-blue-800 whitespace-pre-wrap font-mono">{debugInfo}</pre>
+              <p className="text-xs text-blue-600 mt-2">
+                Verwacht: 13 actieve medewerkers | Ontvangen: {staff.length} medewerkers
+              </p>
+            </div>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => setDebugInfo('')}
+              className="text-blue-600"
+            >
+              ✕
+            </Button>
+          </div>
+        </Card>
+      )}
+
       {localStorage.getItem('timesheetFormData') && !timesheetId && !existingTimesheetId && (
         <div className="bg-amber-50 border border-amber-200 p-4 rounded-lg flex items-start gap-3">
           <AlertTriangle className="h-5 w-5 text-amber-600 mt-0.5" />
