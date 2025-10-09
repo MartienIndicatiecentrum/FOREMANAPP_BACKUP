@@ -60,6 +60,7 @@ interface TimesheetEntry {
   overtime_enabled?: boolean;
   overtime_day?: string;
   overtime_hours?: number;
+  custom_staff_name?: string; // Voor handmatig ingevoerde namen
 }
 
 interface MachineUsage {
@@ -106,6 +107,7 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
   const [tempMachineId, setTempMachineId] = useState<string>('');
   const [tempMachineHours, setTempMachineHours] = useState<number>(0);
   const [tempMachineDays, setTempMachineDays] = useState<number>(0);
+  const [tempOvertimes, setTempOvertimes] = useState<Array<{day: string; hours: number}>>([]);
   const [tempOvertimeDay, setTempOvertimeDay] = useState<string>('');
   const [tempOvertimeHours, setTempOvertimeHours] = useState<number>(0);
   const [tempOvertimeEnabled, setTempOvertimeEnabled] = useState<boolean>(false);
@@ -117,9 +119,17 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
   const [pendingMachineIndex, setPendingMachineIndex] = useState<number | null>(null);
   const [showDeleteEntryConfirm, setShowDeleteEntryConfirm] = useState(false);
   const [pendingDeleteEntryIndex, setPendingDeleteEntryIndex] = useState<number | null>(null);
-  const [showOvertimeConfirm, setShowOvertimeConfirm] = useState(false);
+  const [showOvertimeAddConfirm, setShowOvertimeAddConfirm] = useState(false);
   const [showOvertimeSuccess, setShowOvertimeSuccess] = useState(false);
-  const [tempOvertimeConfirmed, setTempOvertimeConfirmed] = useState(false);
+  const [showNewStaffDialog, setShowNewStaffDialog] = useState(false);
+  const [newStaffName, setNewStaffName] = useState('');
+  const [newStaffPhone, setNewStaffPhone] = useState('');
+  const [newStaffEmail, setNewStaffEmail] = useState('');
+  const [isZZP, setIsZZP] = useState(false);
+  const [zzpCompanyName, setZzpCompanyName] = useState('');
+  const [zzpKvk, setZzpKvk] = useState('');
+  const [zzpBtw, setZzpBtw] = useState('');
+  const [savingNewStaff, setSavingNewStaff] = useState(false);
 
   useEffect(() => {
     fetchData();
@@ -185,7 +195,7 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
     try {
       const [locationsRes, staffRes, functionsRes, machinesRes] = await Promise.all([
         supabase.from('locations').select('id, name, project:projects(name, client:clients(name))').eq('active', true),
-        supabase.from('staff').select('id, full_name').eq('active', true),
+        supabase.from('staff').select('id, full_name').eq('active', true).order('full_name'),
         supabase.from('functions').select('id, code, label'),
         supabase.from('machines').select('id, name, unit').eq('active', true),
       ]);
@@ -203,6 +213,64 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
       });
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleCreateNewStaff = async () => {
+    if (!newStaffName.trim()) {
+      toast({
+        title: 'Validatiefout',
+        description: 'Vul minimaal een naam in',
+        variant: 'destructive',
+      });
+      return;
+    }
+
+    setSavingNewStaff(true);
+    try {
+      const { data, error } = await supabase
+        .from('staff')
+        .insert({
+          full_name: newStaffName.trim(),
+          phone: newStaffPhone.trim() || null,
+          email: newStaffEmail.trim() || null,
+          is_zzp: isZZP,
+          zzp_company_name: isZZP ? zzpCompanyName.trim() || null : null,
+          zzp_kvk: isZZP ? zzpKvk.trim() || null : null,
+          zzp_btw: isZZP ? zzpBtw.trim() || null : null,
+          active: true,
+        })
+        .select()
+        .single();
+
+      if (error) throw error;
+
+      // Voeg nieuwe medewerker toe aan de lijst
+      setStaff([...staff, { id: data.id, full_name: data.full_name }]);
+
+      // Reset formulier
+      setNewStaffName('');
+      setNewStaffPhone('');
+      setNewStaffEmail('');
+      setIsZZP(false);
+      setZzpCompanyName('');
+      setZzpKvk('');
+      setZzpBtw('');
+      setShowNewStaffDialog(false);
+
+      toast({
+        title: 'Medewerker toegevoegd',
+        description: `${data.full_name} is toegevoegd aan de lijst`,
+      });
+    } catch (error: any) {
+      console.error('Error creating staff:', error);
+      toast({
+        title: 'Fout bij toevoegen',
+        description: error.message,
+        variant: 'destructive',
+      });
+    } finally {
+      setSavingNewStaff(false);
     }
   };
 
@@ -307,9 +375,10 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
       setTempBreakConfirmed(false);
       setTempEntryNotes(entry.notes);
       setTempMachines([]);
-      setTempOvertimeDay(entry.overtime_day || '');
-      setTempOvertimeHours(entry.overtime_hours || 0);
-      setTempOvertimeEnabled(entry.overtime_enabled || false);
+      setTempOvertimes([]);
+      setTempOvertimeDay('');
+      setTempOvertimeHours(0);
+      setTempOvertimeEnabled(false);
       setEntries(newEntries);
       setShowEntryConfirm(true);
       return;
@@ -334,9 +403,12 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
       newEntries[pendingEntryIndex].hours_decimal = tempHours;
       newEntries[pendingEntryIndex].break_minutes = tempBreakMinutes;
       newEntries[pendingEntryIndex].notes = tempEntryNotes;
-      newEntries[pendingEntryIndex].overtime_enabled = tempOvertimeEnabled && tempOvertimeDay && tempOvertimeHours > 0;
-      newEntries[pendingEntryIndex].overtime_day = tempOvertimeDay || '';
-      newEntries[pendingEntryIndex].overtime_hours = tempOvertimeHours || 0;
+
+      // Voor nu: sla eerste overtime op in entry voor backwards compatibility
+      const firstOvertime = tempOvertimes[0];
+      newEntries[pendingEntryIndex].overtime_enabled = tempOvertimes.length > 0;
+      newEntries[pendingEntryIndex].overtime_day = firstOvertime?.day || '';
+      newEntries[pendingEntryIndex].overtime_hours = firstOvertime?.hours || 0;
       setEntries(newEntries);
 
       // Voeg machines toe aan machineUsages lijst
@@ -363,10 +435,10 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
     setPendingEntryIndex(null);
     setTempEntryNotes('');
     setTempMachines([]);
+    setTempOvertimes([]);
     setTempOvertimeDay('');
     setTempOvertimeHours(0);
     setTempOvertimeEnabled(false);
-    setTempOvertimeConfirmed(false);
     setTempHoursConfirmed(false);
     setTempBreakConfirmed(false);
     setLastAddedStaffName('');
@@ -385,10 +457,10 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
     setPendingEntryIndex(null);
     setTempEntryNotes('');
     setTempMachines([]);
+    setTempOvertimes([]);
     setTempOvertimeDay('');
     setTempOvertimeHours(0);
     setTempOvertimeEnabled(false);
-    setTempOvertimeConfirmed(false);
     setTempHoursConfirmed(false);
     setTempBreakConfirmed(false);
     setLastAddedStaffName('');
@@ -415,10 +487,10 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
     setPendingEntryIndex(null);
     setTempEntryNotes('');
     setTempMachines([]);
+    setTempOvertimes([]);
     setTempOvertimeDay('');
     setTempOvertimeHours(0);
     setTempOvertimeEnabled(false);
-    setTempOvertimeConfirmed(false);
     setTempHoursConfirmed(false);
     setTempBreakConfirmed(false);
   };
@@ -454,42 +526,48 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
     setPendingDeleteEntryIndex(null);
   };
 
-  const promptOvertimeConfirm = () => {
-    if (!tempOvertimeDay || tempOvertimeHours <= 0) {
+  const addTempOvertime = () => {
+    if (!tempOvertimeDay) {
       toast({
         title: 'Validatiefout',
-        description: 'Selecteer een dag en vul een aantal overuren in',
+        description: 'Selecteer een dag',
         variant: 'destructive',
       });
       return;
     }
 
-    setShowOvertimeConfirm(true);
+    if (tempOvertimeHours <= 0) {
+      toast({
+        title: 'Validatiefout',
+        description: 'Vul het aantal overuren in',
+        variant: 'destructive',
+      });
+      return;
+    }
+
+    setShowOvertimeAddConfirm(true);
   };
 
-  const confirmOvertimeSettings = () => {
-    setTempOvertimeConfirmed(true);
-    setShowOvertimeConfirm(false);
+  const confirmAddTempOvertime = () => {
+    setTempOvertimes([...tempOvertimes, {
+      day: tempOvertimeDay,
+      hours: tempOvertimeHours
+    }]);
+
+    // Reset velden
+    setTempOvertimeDay('');
+    setTempOvertimeHours(0);
+
+    setShowOvertimeAddConfirm(false);
     setShowOvertimeSuccess(true);
   };
 
-  const cancelOvertimeSettings = () => {
-    setShowOvertimeConfirm(false);
+  const cancelAddTempOvertime = () => {
+    setShowOvertimeAddConfirm(false);
   };
 
-  const clearOvertimeSettings = () => {
-    setTempOvertimeDay('');
-    setTempOvertimeHours(0);
-    setTempOvertimeEnabled(false);
-    setTempOvertimeConfirmed(false);
-  };
-
-  const editOvertimeSettings = () => {
-    setTempOvertimeConfirmed(false);
-    toast({
-      title: 'Overuren aanpassen',
-      description: 'Je kunt nu de gegevens aanpassen en opnieuw bevestigen',
-    });
+  const removeTempOvertime = (index: number) => {
+    setTempOvertimes(tempOvertimes.filter((_, i) => i !== index));
   };
 
   const addTempMachine = () => {
@@ -852,13 +930,25 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
             <Card key={index} className="p-4">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 <div className="space-y-2">
-                  <Label>Medewerker</Label>
+                  <div className="flex items-center justify-between">
+                    <Label>Medewerker</Label>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setShowNewStaffDialog(true)}
+                      className="h-7 text-xs"
+                    >
+                      <Plus className="h-3 w-3 mr-1" />
+                      Nieuwe medewerker
+                    </Button>
+                  </div>
                   <Select
                     value={entry.staff_id}
                     onValueChange={(value) => updateEntry(index, 'staff_id', value)}
                   >
                     <SelectTrigger>
-                      <SelectValue placeholder="Selecteer" />
+                      <SelectValue placeholder="Selecteer medewerker" />
                     </SelectTrigger>
                     <SelectContent position="popper" className="max-h-[300px] overflow-y-auto">
                       {staff.map((s) => (
@@ -866,6 +956,9 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
                       ))}
                     </SelectContent>
                   </Select>
+                  <p className="text-xs text-muted-foreground">
+                    Selecteer een medewerker of voeg een nieuwe toe
+                  </p>
                 </div>
                 <div className="space-y-2">
                   <Label>Functie</Label>
@@ -1178,9 +1271,9 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
                     onCheckedChange={(checked) => {
                       setTempOvertimeEnabled(!!checked);
                       if (!checked) {
+                        setTempOvertimes([]);
                         setTempOvertimeDay('');
                         setTempOvertimeHours(0);
-                        setTempOvertimeConfirmed(false);
                       }
                     }}
                   />
@@ -1189,34 +1282,71 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
                   </Label>
                 </div>
 
-                {tempOvertimeEnabled && tempOvertimeConfirmed && (
-                  <Card className="p-3 bg-green-50 border-green-200">
-                    <div className="flex items-center justify-between">
-                      <div className="flex-1">
-                        <div className="flex items-center gap-2">
-                          <Check className="h-4 w-4 text-green-600" />
-                          <span className="font-medium">Overuren:</span>
-                          <span className="font-semibold">{tempOvertimeHours} uur op {getDayLabel(tempOvertimeDay)}</span>
+                {tempOvertimes.length > 0 && (
+                  <div className="space-y-2">
+                    {tempOvertimes.map((overtime, idx) => (
+                      <Card key={idx} className="p-3 bg-amber-50 border-amber-200">
+                        <div className="flex items-center justify-between">
+                          <div className="flex-1">
+                            <div className="flex items-center gap-2">
+                              <Check className="h-4 w-4 text-amber-600" />
+                              <span className="font-medium">{getDayLabel(overtime.day)}</span>
+                              <span className="text-sm text-muted-foreground">•</span>
+                              <span className="font-semibold">{overtime.hours} uur</span>
+                              <span className="text-sm text-muted-foreground">•</span>
+                              <span className="text-sm">+{getOvertimePercentage(overtime.day)}%</span>
+                            </div>
+                          </div>
+                          <div className="flex gap-1">
+                            <TooltipProvider>
+                              <Tooltip>
+                                <TooltipTrigger asChild>
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="icon"
+                                    className="h-8 w-8"
+                                    onClick={() => {
+                                      setTempOvertimeDay(overtime.day);
+                                      setTempOvertimeHours(overtime.hours);
+                                      setTempOvertimeEnabled(true);
+                                      removeTempOvertime(idx);
+                                    }}
+                                  >
+                                    <Pencil className="h-4 w-4" />
+                                  </Button>
+                                </TooltipTrigger>
+                                <TooltipContent>
+                                  <p>Aanpassen</p>
+                                </TooltipContent>
+                              </Tooltip>
+                            </TooltipProvider>
+                            <TooltipProvider>
+                              <Tooltip>
+                                <TooltipTrigger asChild>
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="icon"
+                                    className="h-8 w-8"
+                                    onClick={() => removeTempOvertime(idx)}
+                                  >
+                                    <Trash2 className="h-4 w-4" />
+                                  </Button>
+                                </TooltipTrigger>
+                                <TooltipContent>
+                                  <p>Verwijderen</p>
+                                </TooltipContent>
+                              </Tooltip>
+                            </TooltipProvider>
+                          </div>
                         </div>
-                        <div className="text-sm text-green-700 mt-1">
-                          Toeslag: {tempOvertimeHours} uur × +{getOvertimePercentage(tempOvertimeDay)}%
-                        </div>
-                      </div>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        className="h-8"
-                        onClick={editOvertimeSettings}
-                      >
-                        <Pencil className="h-4 w-4 mr-1" />
-                        Aanpassen
-                      </Button>
-                    </div>
-                  </Card>
+                      </Card>
+                    ))}
+                  </div>
                 )}
 
-                {tempOvertimeEnabled && !tempOvertimeConfirmed && (
+                {tempOvertimeEnabled && (
                   <div className="space-y-3 p-3 bg-amber-50 border border-amber-200 rounded-lg">
                     <div className="space-y-2">
                       <Label htmlFor="overtime-day">Dag</Label>
@@ -1246,6 +1376,7 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
                         max="24"
                         value={tempOvertimeHours}
                         onChange={(e) => setTempOvertimeHours(parseFloat(e.target.value) || 0)}
+                        placeholder="0"
                       />
                     </div>
 
@@ -1255,17 +1386,16 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
                       </div>
                     )}
 
-                    {tempOvertimeDay && tempOvertimeHours > 0 && (
-                      <Button
-                        type="button"
-                        size="sm"
-                        onClick={promptOvertimeConfirm}
-                        className="w-full"
-                      >
-                        <Check className="h-4 w-4 mr-2" />
-                        Overuren bevestigen
-                      </Button>
-                    )}
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={addTempOvertime}
+                      className="w-full"
+                    >
+                      <Plus className="h-4 w-4 mr-2" />
+                      Overuren toevoegen
+                    </Button>
                   </div>
                 )}
               </div>
@@ -1458,9 +1588,7 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
               <div className="bg-amber-50 border border-amber-200 p-3 rounded-lg">
                 <p className="text-sm text-amber-900">
                   Je wilt <strong>{staff.find(s => s.id === entries[pendingEntryIndex].staff_id)?.full_name}</strong> als <strong>{functions.find(f => f.id === entries[pendingEntryIndex].function_id)?.label}</strong> voor <strong>{tempHours} uur</strong> registreren
-                  {tempOvertimeEnabled && tempOvertimeDay && tempOvertimeHours > 0 && (
-                    <> met <strong>{tempOvertimeHours} overuren</strong> op <strong>{getDayLabel(tempOvertimeDay)}</strong></>
-                  )}
+                  {tempOvertimes.length > 0 && <> met <strong>{tempOvertimes.length} overuren</strong></>}
                   {tempMachines.length > 0 && <> en <strong>{tempMachines.length} machine(s)</strong></>}. Is dit correct?
                 </p>
               </div>
@@ -1712,8 +1840,8 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
         </AlertDialogContent>
       </AlertDialog>
 
-      {/* Bevestigingsdialoog voor overuren */}
-      <AlertDialog open={showOvertimeConfirm} onOpenChange={setShowOvertimeConfirm}>
+      {/* Bevestigingsdialoog voor overuren toevoegen */}
+      <AlertDialog open={showOvertimeAddConfirm} onOpenChange={setShowOvertimeAddConfirm}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle className="flex items-center gap-2">
@@ -1736,19 +1864,19 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
             </div>
             <div className="flex justify-between">
               <span className="font-semibold">Toeslag:</span>
-              <span>{tempOvertimeHours} uur × +{getOvertimePercentage(tempOvertimeDay)}%</span>
+              <span>+{getOvertimePercentage(tempOvertimeDay)}%</span>
             </div>
           </div>
 
           <AlertDialogDescription className="text-sm text-muted-foreground">
-            Weet je zeker dat je deze overuren wilt toevoegen?
+            Weet je zeker dat je deze overuren wilt toevoegen? Je kunt daarna nog meer overuren toevoegen.
           </AlertDialogDescription>
 
           <AlertDialogFooter>
-            <AlertDialogCancel onClick={cancelOvertimeSettings}>
+            <AlertDialogCancel onClick={cancelAddTempOvertime}>
               Annuleren
             </AlertDialogCancel>
-            <AlertDialogAction onClick={confirmOvertimeSettings}>
+            <AlertDialogAction onClick={confirmAddTempOvertime}>
               Bevestigen en toevoegen
             </AlertDialogAction>
           </AlertDialogFooter>
@@ -1797,7 +1925,22 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
             </div>
           </div>
 
+          <div className="text-sm text-muted-foreground">
+            Wat wil je nu doen?
+          </div>
+
           <AlertDialogFooter className="flex-col sm:flex-col gap-2">
+            <Button
+              onClick={() => {
+                setShowOvertimeSuccess(false);
+                setTempOvertimeEnabled(true);
+              }}
+              className="w-full"
+              size="lg"
+            >
+              <Plus className="mr-2 h-5 w-5" />
+              Nog meer overuren toevoegen
+            </Button>
             <Button
               onClick={() => {
                 setShowOvertimeSuccess(false);
@@ -1809,6 +1952,136 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
             >
               Klaar, terug naar dagstaat
             </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* Nieuwe medewerker toevoegen dialog */}
+      <AlertDialog open={showNewStaffDialog} onOpenChange={setShowNewStaffDialog}>
+        <AlertDialogContent className="sm:max-w-lg max-h-[90vh] overflow-y-auto">
+          <AlertDialogHeader>
+            <AlertDialogTitle className="flex items-center gap-2">
+              <Plus className="h-5 w-5 text-blue-600" />
+              Nieuwe medewerker toevoegen
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              Vul de gegevens in van de nieuwe medewerker. Alleen de naam is verplicht.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+
+          <div className="space-y-4 py-4">
+            <div className="space-y-2">
+              <Label htmlFor="new-staff-name">
+                Naam <span className="text-red-500">*</span>
+              </Label>
+              <Input
+                id="new-staff-name"
+                placeholder="Volledige naam"
+                value={newStaffName}
+                onChange={(e) => setNewStaffName(e.target.value)}
+                autoFocus
+              />
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="new-staff-phone">Telefoonnummer (optioneel)</Label>
+              <Input
+                id="new-staff-phone"
+                placeholder="06-12345678"
+                value={newStaffPhone}
+                onChange={(e) => setNewStaffPhone(e.target.value)}
+              />
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="new-staff-email">E-mailadres (optioneel)</Label>
+              <Input
+                id="new-staff-email"
+                type="email"
+                placeholder="naam@voorbeeld.nl"
+                value={newStaffEmail}
+                onChange={(e) => setNewStaffEmail(e.target.value)}
+              />
+            </div>
+
+            <Separator />
+
+            <div className="space-y-3">
+              <div className="flex items-center space-x-2">
+                <Checkbox
+                  id="is-zzp"
+                  checked={isZZP}
+                  onCheckedChange={(checked) => {
+                    setIsZZP(!!checked);
+                    if (!checked) {
+                      setZzpCompanyName('');
+                      setZzpKvk('');
+                      setZzpBtw('');
+                    }
+                  }}
+                />
+                <Label htmlFor="is-zzp" className="cursor-pointer">
+                  Dit is een ZZP'er
+                </Label>
+              </div>
+
+              {isZZP && (
+                <div className="space-y-3 pl-6 border-l-2 border-blue-200">
+                  <div className="space-y-2">
+                    <Label htmlFor="zzp-company">Bedrijfsnaam</Label>
+                    <Input
+                      id="zzp-company"
+                      placeholder="Bedrijfsnaam"
+                      value={zzpCompanyName}
+                      onChange={(e) => setZzpCompanyName(e.target.value)}
+                    />
+                  </div>
+
+                  <div className="space-y-2">
+                    <Label htmlFor="zzp-kvk">KVK nummer</Label>
+                    <Input
+                      id="zzp-kvk"
+                      placeholder="12345678"
+                      value={zzpKvk}
+                      onChange={(e) => setZzpKvk(e.target.value)}
+                    />
+                  </div>
+
+                  <div className="space-y-2">
+                    <Label htmlFor="zzp-btw">BTW nummer</Label>
+                    <Input
+                      id="zzp-btw"
+                      placeholder="NL123456789B01"
+                      value={zzpBtw}
+                      onChange={(e) => setZzpBtw(e.target.value)}
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+
+          <AlertDialogFooter>
+            <AlertDialogCancel
+              onClick={() => {
+                setNewStaffName('');
+                setNewStaffPhone('');
+                setNewStaffEmail('');
+                setIsZZP(false);
+                setZzpCompanyName('');
+                setZzpKvk('');
+                setZzpBtw('');
+              }}
+            >
+              Annuleren
+            </AlertDialogCancel>
+            <AlertDialogAction
+              onClick={handleCreateNewStaff}
+              disabled={!newStaffName.trim() || savingNewStaff}
+            >
+              {savingNewStaff && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              Toevoegen
+            </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
