@@ -921,24 +921,32 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
       <Separator />
 
       <Card className="p-6 border border-blue-300">
-        <div className="mb-4 flex items-center justify-between">
-          <h3 className="text-base font-semibold">Medewerkers</h3>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={addEntry}
-            className="gap-2"
-          >
-            <Plus className="h-4 w-4" />
-            Medewerker toevoegen
-          </Button>
+        <div className="mb-4">
+          <div className="flex items-center justify-between mb-2">
+            <h3 className="text-base font-semibold">Medewerkers ({entries.length})</h3>
+            <Button
+              type="button"
+              variant="default"
+              size="sm"
+              onClick={addEntry}
+              className="gap-2"
+            >
+              <Plus className="h-4 w-4" />
+              Medewerker toevoegen
+            </Button>
+          </div>
+          <p className="text-sm text-muted-foreground">
+            Voeg meerdere medewerkers toe door op "Medewerker toevoegen" te klikken
+          </p>
         </div>
 
         <div className="space-y-3">
           {entries.map((entry, index) => (
-            <Card key={index} className="p-4">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <Card key={index} className="p-4 relative">
+              <div className="absolute top-2 left-2 bg-primary text-primary-foreground rounded-full w-6 h-6 flex items-center justify-center text-xs font-semibold">
+                {index + 1}
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pl-8">
                 <div className="space-y-2">
                   <div className="flex items-center justify-between">
                     <Label>Medewerker</Label>
@@ -966,9 +974,6 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
                       ))}
                     </SelectContent>
                   </Select>
-                  <p className="text-xs text-muted-foreground">
-                    Selecteer een medewerker of voeg een nieuwe toe
-                  </p>
                 </div>
                 <div className="space-y-2">
                   <Label>Functie</Label>
