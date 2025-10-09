@@ -334,6 +334,28 @@ INSERT INTO public.functions (code, label, description) VALUES
   ('STRATENMAKER', 'Stratenmaker', 'Bestrating specialist')
 ON CONFLICT (code) DO NOTHING;
 
+-- Insert mock medewerkers (staff) - skip if already exists by employee_number
+-- Regular employees
+INSERT INTO public.staff (full_name, email, phone, employee_number, is_zzp, active) VALUES
+  ('Jan de Vries', 'jan.devries@example.com', '06-12345678', 'EMP001', false, true),
+  ('Piet Jansen', 'piet.jansen@example.com', '06-23456789', 'EMP002', false, true),
+  ('Klaas van der Berg', 'klaas.vandenberg@example.com', '06-34567890', 'EMP003', false, true),
+  ('Henk Bakker', 'henk.bakker@example.com', '06-45678901', 'EMP004', false, true),
+  ('Willem Visser', 'willem.visser@example.com', '06-56789012', 'EMP005', false, true),
+  ('Dirk Smit', 'dirk.smit@example.com', '06-67890123', 'EMP006', false, true),
+  ('Joris de Boer', 'joris.deboer@example.com', '06-78901234', 'EMP007', false, true),
+  ('Maarten Mulder', 'maarten.mulder@example.com', '06-89012345', 'EMP008', false, true)
+ON CONFLICT (employee_number) DO NOTHING;
+
+-- ZZP employees
+INSERT INTO public.staff (full_name, email, phone, employee_number, is_zzp, zzp_company_name, zzp_kvk, zzp_btw, active) VALUES
+  ('Marco de Groot', 'marco@degrootgrondwerk.nl', '06-11223344', 'ZZP001', true, 'De Groot Grondwerk', '12345678', 'NL001234567B01', true),
+  ('Rick van Dijk', 'rick@vandijkmachines.nl', '06-22334455', 'ZZP002', true, 'Van Dijk Machines', '23456789', 'NL002345678B01', true),
+  ('Tim Vermeulen', 'tim@vermeulenwerk.nl', '06-33445566', 'ZZP003', true, 'Vermeulen Grondwerk', '34567890', 'NL003456789B01', true),
+  ('Bob Peters', 'bob@petersbouw.nl', '06-44556677', 'ZZP004', true, 'Peters Bouw & Grondwerk', '45678901', 'NL004567890B01', true),
+  ('Stefan Meijer', 'stefan@meijermachinist.nl', '06-55667788', 'ZZP005', true, 'Meijer Machinist Services', '56789012', 'NL005678901B01', true)
+ON CONFLICT (employee_number) DO NOTHING;
+
 -- Verify the migration
 SELECT
   'Database setup complete!' as status,

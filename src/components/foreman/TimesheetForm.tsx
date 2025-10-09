@@ -60,6 +60,7 @@ interface TimesheetEntry {
   overtime_enabled?: boolean;
   overtime_day?: string;
   overtime_hours?: number;
+  custom_staff_name?: string; // Voor handmatig ingevoerde namen
 }
 
 interface MachineUsage {
@@ -120,6 +121,15 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
   const [pendingDeleteEntryIndex, setPendingDeleteEntryIndex] = useState<number | null>(null);
   const [showOvertimeAddConfirm, setShowOvertimeAddConfirm] = useState(false);
   const [showOvertimeSuccess, setShowOvertimeSuccess] = useState(false);
+  const [showNewStaffDialog, setShowNewStaffDialog] = useState(false);
+  const [newStaffName, setNewStaffName] = useState('');
+  const [newStaffPhone, setNewStaffPhone] = useState('');
+  const [newStaffEmail, setNewStaffEmail] = useState('');
+  const [isZZP, setIsZZP] = useState(false);
+  const [zzpCompanyName, setZzpCompanyName] = useState('');
+  const [zzpKvk, setZzpKvk] = useState('');
+  const [zzpBtw, setZzpBtw] = useState('');
+  const [savingNewStaff, setSavingNewStaff] = useState(false);
 
   useEffect(() => {
     fetchData();
@@ -185,7 +195,7 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
     try {
       const [locationsRes, staffRes, functionsRes, machinesRes] = await Promise.all([
         supabase.from('locations').select('id, name, project:projects(name, client:clients(name))').eq('active', true),
-        supabase.from('staff').select('id, full_name').eq('active', true),
+        supabase.from('staff').select('id, full_name').eq('active', true).order('full_name'),
         supabase.from('functions').select('id, code, label'),
         supabase.from('machines').select('id, name, unit').eq('active', true),
       ]);
@@ -203,6 +213,64 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
       });
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleCreateNewStaff = async () => {
+    if (!newStaffName.trim()) {
+      toast({
+        title: 'Validatiefout',
+        description: 'Vul minimaal een naam in',
+        variant: 'destructive',
+      });
+      return;
+    }
+
+    setSavingNewStaff(true);
+    try {
+      const { data, error } = await supabase
+        .from('staff')
+        .insert({
+          full_name: newStaffName.trim(),
+          phone: newStaffPhone.trim() || null,
+          email: newStaffEmail.trim() || null,
+          is_zzp: isZZP,
+          zzp_company_name: isZZP ? zzpCompanyName.trim() || null : null,
+          zzp_kvk: isZZP ? zzpKvk.trim() || null : null,
+          zzp_btw: isZZP ? zzpBtw.trim() || null : null,
+          active: true,
+        })
+        .select()
+        .single();
+
+      if (error) throw error;
+
+      // Voeg nieuwe medewerker toe aan de lijst
+      setStaff([...staff, { id: data.id, full_name: data.full_name }]);
+
+      // Reset formulier
+      setNewStaffName('');
+      setNewStaffPhone('');
+      setNewStaffEmail('');
+      setIsZZP(false);
+      setZzpCompanyName('');
+      setZzpKvk('');
+      setZzpBtw('');
+      setShowNewStaffDialog(false);
+
+      toast({
+        title: 'Medewerker toegevoegd',
+        description: `${data.full_name} is toegevoegd aan de lijst`,
+      });
+    } catch (error: any) {
+      console.error('Error creating staff:', error);
+      toast({
+        title: 'Fout bij toevoegen',
+        description: error.message,
+        variant: 'destructive',
+      });
+    } finally {
+      setSavingNewStaff(false);
     }
   };
 
@@ -862,13 +930,25 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
             <Card key={index} className="p-4">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 <div className="space-y-2">
-                  <Label>Medewerker</Label>
+                  <div className="flex items-center justify-between">
+                    <Label>Medewerker</Label>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setShowNewStaffDialog(true)}
+                      className="h-7 text-xs"
+                    >
+                      <Plus className="h-3 w-3 mr-1" />
+                      Nieuwe medewerker
+                    </Button>
+                  </div>
                   <Select
                     value={entry.staff_id}
                     onValueChange={(value) => updateEntry(index, 'staff_id', value)}
                   >
                     <SelectTrigger>
-                      <SelectValue placeholder="Selecteer" />
+                      <SelectValue placeholder="Selecteer medewerker" />
                     </SelectTrigger>
                     <SelectContent position="popper" className="max-h-[300px] overflow-y-auto">
                       {staff.map((s) => (
@@ -876,6 +956,9 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
                       ))}
                     </SelectContent>
                   </Select>
+                  <p className="text-xs text-muted-foreground">
+                    Selecteer een medewerker of voeg een nieuwe toe
+                  </p>
                 </div>
                 <div className="space-y-2">
                   <Label>Functie</Label>
@@ -1869,6 +1952,136 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
             >
               Klaar, terug naar dagstaat
             </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* Nieuwe medewerker toevoegen dialog */}
+      <AlertDialog open={showNewStaffDialog} onOpenChange={setShowNewStaffDialog}>
+        <AlertDialogContent className="sm:max-w-lg max-h-[90vh] overflow-y-auto">
+          <AlertDialogHeader>
+            <AlertDialogTitle className="flex items-center gap-2">
+              <Plus className="h-5 w-5 text-blue-600" />
+              Nieuwe medewerker toevoegen
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              Vul de gegevens in van de nieuwe medewerker. Alleen de naam is verplicht.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+
+          <div className="space-y-4 py-4">
+            <div className="space-y-2">
+              <Label htmlFor="new-staff-name">
+                Naam <span className="text-red-500">*</span>
+              </Label>
+              <Input
+                id="new-staff-name"
+                placeholder="Volledige naam"
+                value={newStaffName}
+                onChange={(e) => setNewStaffName(e.target.value)}
+                autoFocus
+              />
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="new-staff-phone">Telefoonnummer (optioneel)</Label>
+              <Input
+                id="new-staff-phone"
+                placeholder="06-12345678"
+                value={newStaffPhone}
+                onChange={(e) => setNewStaffPhone(e.target.value)}
+              />
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="new-staff-email">E-mailadres (optioneel)</Label>
+              <Input
+                id="new-staff-email"
+                type="email"
+                placeholder="naam@voorbeeld.nl"
+                value={newStaffEmail}
+                onChange={(e) => setNewStaffEmail(e.target.value)}
+              />
+            </div>
+
+            <Separator />
+
+            <div className="space-y-3">
+              <div className="flex items-center space-x-2">
+                <Checkbox
+                  id="is-zzp"
+                  checked={isZZP}
+                  onCheckedChange={(checked) => {
+                    setIsZZP(!!checked);
+                    if (!checked) {
+                      setZzpCompanyName('');
+                      setZzpKvk('');
+                      setZzpBtw('');
+                    }
+                  }}
+                />
+                <Label htmlFor="is-zzp" className="cursor-pointer">
+                  Dit is een ZZP'er
+                </Label>
+              </div>
+
+              {isZZP && (
+                <div className="space-y-3 pl-6 border-l-2 border-blue-200">
+                  <div className="space-y-2">
+                    <Label htmlFor="zzp-company">Bedrijfsnaam</Label>
+                    <Input
+                      id="zzp-company"
+                      placeholder="Bedrijfsnaam"
+                      value={zzpCompanyName}
+                      onChange={(e) => setZzpCompanyName(e.target.value)}
+                    />
+                  </div>
+
+                  <div className="space-y-2">
+                    <Label htmlFor="zzp-kvk">KVK nummer</Label>
+                    <Input
+                      id="zzp-kvk"
+                      placeholder="12345678"
+                      value={zzpKvk}
+                      onChange={(e) => setZzpKvk(e.target.value)}
+                    />
+                  </div>
+
+                  <div className="space-y-2">
+                    <Label htmlFor="zzp-btw">BTW nummer</Label>
+                    <Input
+                      id="zzp-btw"
+                      placeholder="NL123456789B01"
+                      value={zzpBtw}
+                      onChange={(e) => setZzpBtw(e.target.value)}
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+
+          <AlertDialogFooter>
+            <AlertDialogCancel
+              onClick={() => {
+                setNewStaffName('');
+                setNewStaffPhone('');
+                setNewStaffEmail('');
+                setIsZZP(false);
+                setZzpCompanyName('');
+                setZzpKvk('');
+                setZzpBtw('');
+              }}
+            >
+              Annuleren
+            </AlertDialogCancel>
+            <AlertDialogAction
+              onClick={handleCreateNewStaff}
+              disabled={!newStaffName.trim() || savingNewStaff}
+            >
+              {savingNewStaff && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              Toevoegen
+            </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

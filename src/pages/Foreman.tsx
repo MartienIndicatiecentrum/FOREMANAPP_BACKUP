@@ -75,9 +75,12 @@ const Foreman = () => {
       <main id="main-content" className="container mx-auto px-4 py-6 max-w-4xl">
         <Card className="shadow-medium">
           <CardHeader className="border-b-2 border-blue-300">
-            <CardTitle className="flex items-center gap-2 text-blue-600">
-              <Calendar className="h-5 w-5 text-blue-600" aria-hidden="true" />
-              Dagstaten Beheer
+            <CardTitle className="flex items-center justify-between">
+              <div className="flex items-center gap-2 text-blue-600">
+                <Calendar className="h-5 w-5 text-blue-600" aria-hidden="true" />
+                Dagstaten Beheer
+              </div>
+              <span className="text-xs text-muted-foreground font-normal">v1.0.1</span>
             </CardTitle>
             <CardDescription>
               Registreer uren en materieel per locatie
