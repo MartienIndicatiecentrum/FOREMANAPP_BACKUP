@@ -921,8 +921,18 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
       <Separator />
 
       <Card className="p-6 border border-blue-300">
-        <div className="mb-4">
+        <div className="mb-4 flex items-center justify-between">
           <h3 className="text-base font-semibold">Medewerkers</h3>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={addEntry}
+            className="gap-2"
+          >
+            <Plus className="h-4 w-4" />
+            Medewerker toevoegen
+          </Button>
         </div>
 
         <div className="space-y-3">
