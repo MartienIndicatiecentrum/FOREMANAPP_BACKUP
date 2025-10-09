@@ -270,44 +270,139 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER;
 
--- Create basic RLS policies (read access for all authenticated users)
-CREATE POLICY "Enable read for authenticated users" ON public.clients FOR SELECT TO authenticated USING (true);
-CREATE POLICY "Enable read for authenticated users" ON public.projects FOR SELECT TO authenticated USING (true);
-CREATE POLICY "Enable read for authenticated users" ON public.locations FOR SELECT TO authenticated USING (true);
-CREATE POLICY "Enable read for authenticated users" ON public.staff FOR SELECT TO authenticated USING (true);
-CREATE POLICY "Enable read for authenticated users" ON public.functions FOR SELECT TO authenticated USING (true);
-CREATE POLICY "Enable read for authenticated users" ON public.machines FOR SELECT TO authenticated USING (true);
-CREATE POLICY "Enable read for authenticated users" ON public.rate_cards FOR SELECT TO authenticated USING (true);
+-- Create basic RLS policies (skip if already exists)
+DO $$ BEGIN
+    CREATE POLICY "Enable read for authenticated users" ON public.clients FOR SELECT TO authenticated USING (true);
+EXCEPTION
+    WHEN duplicate_object THEN null;
+END $$;
+
+DO $$ BEGIN
+    CREATE POLICY "Enable read for authenticated users" ON public.projects FOR SELECT TO authenticated USING (true);
+EXCEPTION
+    WHEN duplicate_object THEN null;
+END $$;
+
+DO $$ BEGIN
+    CREATE POLICY "Enable read for authenticated users" ON public.locations FOR SELECT TO authenticated USING (true);
+EXCEPTION
+    WHEN duplicate_object THEN null;
+END $$;
+
+DO $$ BEGIN
+    CREATE POLICY "Enable read for authenticated users" ON public.staff FOR SELECT TO authenticated USING (true);
+EXCEPTION
+    WHEN duplicate_object THEN null;
+END $$;
+
+DO $$ BEGIN
+    CREATE POLICY "Enable read for authenticated users" ON public.functions FOR SELECT TO authenticated USING (true);
+EXCEPTION
+    WHEN duplicate_object THEN null;
+END $$;
+
+DO $$ BEGIN
+    CREATE POLICY "Enable read for authenticated users" ON public.machines FOR SELECT TO authenticated USING (true);
+EXCEPTION
+    WHEN duplicate_object THEN null;
+END $$;
+
+DO $$ BEGIN
+    CREATE POLICY "Enable read for authenticated users" ON public.rate_cards FOR SELECT TO authenticated USING (true);
+EXCEPTION
+    WHEN duplicate_object THEN null;
+END $$;
 
 -- Timesheets policies
-CREATE POLICY "Enable read for authenticated users" ON public.timesheets FOR SELECT TO authenticated USING (true);
-CREATE POLICY "Enable insert for foreman" ON public.timesheets FOR INSERT TO authenticated
-  WITH CHECK (public.has_role(auth.uid(), 'FOREMAN') OR public.has_role(auth.uid(), 'OFFICE') OR public.has_role(auth.uid(), 'ADMIN'));
-CREATE POLICY "Enable update for foreman" ON public.timesheets FOR UPDATE TO authenticated
-  USING (public.has_role(auth.uid(), 'FOREMAN') OR public.has_role(auth.uid(), 'OFFICE') OR public.has_role(auth.uid(), 'ADMIN'));
+DO $$ BEGIN
+    CREATE POLICY "Enable read for authenticated users" ON public.timesheets FOR SELECT TO authenticated USING (true);
+EXCEPTION
+    WHEN duplicate_object THEN null;
+END $$;
+
+DO $$ BEGIN
+    CREATE POLICY "Enable insert for foreman" ON public.timesheets FOR INSERT TO authenticated
+      WITH CHECK (public.has_role(auth.uid(), 'FOREMAN') OR public.has_role(auth.uid(), 'OFFICE') OR public.has_role(auth.uid(), 'ADMIN'));
+EXCEPTION
+    WHEN duplicate_object THEN null;
+END $$;
+
+DO $$ BEGIN
+    CREATE POLICY "Enable update for foreman" ON public.timesheets FOR UPDATE TO authenticated
+      USING (public.has_role(auth.uid(), 'FOREMAN') OR public.has_role(auth.uid(), 'OFFICE') OR public.has_role(auth.uid(), 'ADMIN'));
+EXCEPTION
+    WHEN duplicate_object THEN null;
+END $$;
 
 -- Timesheet entries policies
-CREATE POLICY "Enable read for authenticated users" ON public.timesheet_entries FOR SELECT TO authenticated USING (true);
-CREATE POLICY "Enable insert for foreman" ON public.timesheet_entries FOR INSERT TO authenticated
-  WITH CHECK (public.has_role(auth.uid(), 'FOREMAN') OR public.has_role(auth.uid(), 'OFFICE') OR public.has_role(auth.uid(), 'ADMIN'));
-CREATE POLICY "Enable update for foreman" ON public.timesheet_entries FOR UPDATE TO authenticated
-  USING (public.has_role(auth.uid(), 'FOREMAN') OR public.has_role(auth.uid(), 'OFFICE') OR public.has_role(auth.uid(), 'ADMIN'));
-CREATE POLICY "Enable delete for foreman" ON public.timesheet_entries FOR DELETE TO authenticated
-  USING (public.has_role(auth.uid(), 'FOREMAN') OR public.has_role(auth.uid(), 'OFFICE') OR public.has_role(auth.uid(), 'ADMIN'));
+DO $$ BEGIN
+    CREATE POLICY "Enable read for authenticated users" ON public.timesheet_entries FOR SELECT TO authenticated USING (true);
+EXCEPTION
+    WHEN duplicate_object THEN null;
+END $$;
+
+DO $$ BEGIN
+    CREATE POLICY "Enable insert for foreman" ON public.timesheet_entries FOR INSERT TO authenticated
+      WITH CHECK (public.has_role(auth.uid(), 'FOREMAN') OR public.has_role(auth.uid(), 'OFFICE') OR public.has_role(auth.uid(), 'ADMIN'));
+EXCEPTION
+    WHEN duplicate_object THEN null;
+END $$;
+
+DO $$ BEGIN
+    CREATE POLICY "Enable update for foreman" ON public.timesheet_entries FOR UPDATE TO authenticated
+      USING (public.has_role(auth.uid(), 'FOREMAN') OR public.has_role(auth.uid(), 'OFFICE') OR public.has_role(auth.uid(), 'ADMIN'));
+EXCEPTION
+    WHEN duplicate_object THEN null;
+END $$;
+
+DO $$ BEGIN
+    CREATE POLICY "Enable delete for foreman" ON public.timesheet_entries FOR DELETE TO authenticated
+      USING (public.has_role(auth.uid(), 'FOREMAN') OR public.has_role(auth.uid(), 'OFFICE') OR public.has_role(auth.uid(), 'ADMIN'));
+EXCEPTION
+    WHEN duplicate_object THEN null;
+END $$;
 
 -- Machine usage policies
-CREATE POLICY "Enable read for authenticated users" ON public.machine_usage FOR SELECT TO authenticated USING (true);
-CREATE POLICY "Enable insert for foreman" ON public.machine_usage FOR INSERT TO authenticated
-  WITH CHECK (public.has_role(auth.uid(), 'FOREMAN') OR public.has_role(auth.uid(), 'OFFICE') OR public.has_role(auth.uid(), 'ADMIN'));
-CREATE POLICY "Enable update for foreman" ON public.machine_usage FOR UPDATE TO authenticated
-  USING (public.has_role(auth.uid(), 'FOREMAN') OR public.has_role(auth.uid(), 'OFFICE') OR public.has_role(auth.uid(), 'ADMIN'));
-CREATE POLICY "Enable delete for foreman" ON public.machine_usage FOR DELETE TO authenticated
-  USING (public.has_role(auth.uid(), 'FOREMAN') OR public.has_role(auth.uid(), 'OFFICE') OR public.has_role(auth.uid(), 'ADMIN'));
+DO $$ BEGIN
+    CREATE POLICY "Enable read for authenticated users" ON public.machine_usage FOR SELECT TO authenticated USING (true);
+EXCEPTION
+    WHEN duplicate_object THEN null;
+END $$;
+
+DO $$ BEGIN
+    CREATE POLICY "Enable insert for foreman" ON public.machine_usage FOR INSERT TO authenticated
+      WITH CHECK (public.has_role(auth.uid(), 'FOREMAN') OR public.has_role(auth.uid(), 'OFFICE') OR public.has_role(auth.uid(), 'ADMIN'));
+EXCEPTION
+    WHEN duplicate_object THEN null;
+END $$;
+
+DO $$ BEGIN
+    CREATE POLICY "Enable update for foreman" ON public.machine_usage FOR UPDATE TO authenticated
+      USING (public.has_role(auth.uid(), 'FOREMAN') OR public.has_role(auth.uid(), 'OFFICE') OR public.has_role(auth.uid(), 'ADMIN'));
+EXCEPTION
+    WHEN duplicate_object THEN null;
+END $$;
+
+DO $$ BEGIN
+    CREATE POLICY "Enable delete for foreman" ON public.machine_usage FOR DELETE TO authenticated
+      USING (public.has_role(auth.uid(), 'FOREMAN') OR public.has_role(auth.uid(), 'OFFICE') OR public.has_role(auth.uid(), 'ADMIN'));
+EXCEPTION
+    WHEN duplicate_object THEN null;
+END $$;
 
 -- User roles policies
-CREATE POLICY "Users can read own role" ON public.user_roles FOR SELECT TO authenticated USING (user_id = auth.uid());
-CREATE POLICY "Admins manage roles" ON public.user_roles FOR ALL TO authenticated
-  USING (public.has_role(auth.uid(), 'ADMIN'));
+DO $$ BEGIN
+    CREATE POLICY "Users can read own role" ON public.user_roles FOR SELECT TO authenticated USING (user_id = auth.uid());
+EXCEPTION
+    WHEN duplicate_object THEN null;
+END $$;
+
+DO $$ BEGIN
+    CREATE POLICY "Admins manage roles" ON public.user_roles FOR ALL TO authenticated
+      USING (public.has_role(auth.uid(), 'ADMIN'));
+EXCEPTION
+    WHEN duplicate_object THEN null;
+END $$;
 
 -- Create trigger to auto-assign default role
 CREATE OR REPLACE FUNCTION public.handle_new_user()
