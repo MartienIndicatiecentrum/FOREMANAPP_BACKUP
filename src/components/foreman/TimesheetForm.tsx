@@ -1268,6 +1268,26 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
         });
         return false;
       }
+
+      // Valideer dat uren niet meer dan 24 per dag zijn
+      if (entry.hours_decimal > 24) {
+        toast({
+          title: 'Validatiefout',
+          description: 'Aantal uren kan niet meer dan 24 uur per dag zijn',
+          variant: 'destructive'
+        });
+        return false;
+      }
+
+      // Valideer overtime uren als die aanwezig zijn
+      if (entry.overtime_hours && entry.overtime_hours > 24) {
+        toast({
+          title: 'Validatiefout',
+          description: 'Aantal overuren kan niet meer dan 24 uur per dag zijn',
+          variant: 'destructive'
+        });
+        return false;
+      }
     }
 
     return true;
@@ -1929,7 +1949,22 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
                       min="0"
                       max="24"
                       value={tempHours}
-                      onChange={(e) => setTempHours(parseFloat(e.target.value) || 0)}
+                      onChange={(e) => {
+                        const value = parseFloat(e.target.value) || 0;
+                        // Valideer: max 24 uur per dag
+                        if (value > 24) {
+                          toast({
+                            title: 'Ongeldige waarde',
+                            description: 'Maximum 24 uur per dag toegestaan',
+                            variant: 'destructive',
+                          });
+                          setTempHours(24);
+                        } else if (value < 0) {
+                          setTempHours(0);
+                        } else {
+                          setTempHours(value);
+                        }
+                      }}
                       autoFocus
                       placeholder="Bijv. 8"
                       className="text-lg h-12"
@@ -2121,7 +2156,22 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
                         min="0"
                         max="24"
                         value={tempOvertimeHours}
-                        onChange={(e) => setTempOvertimeHours(parseFloat(e.target.value) || 0)}
+                        onChange={(e) => {
+                          const value = parseFloat(e.target.value) || 0;
+                          // Valideer: max 24 uur per dag
+                          if (value > 24) {
+                            toast({
+                              title: 'Ongeldige waarde',
+                              description: 'Maximum 24 uur overwerk per dag toegestaan',
+                              variant: 'destructive',
+                            });
+                            setTempOvertimeHours(24);
+                          } else if (value < 0) {
+                            setTempOvertimeHours(0);
+                          } else {
+                            setTempOvertimeHours(value);
+                          }
+                        }}
                         placeholder="0"
                       />
                     </div>
