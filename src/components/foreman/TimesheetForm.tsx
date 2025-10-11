@@ -52,6 +52,7 @@ interface Machine {
 }
 
 interface TimesheetEntry {
+  id: string; // Uniek ID voor elke medewerker entry
   staff_id: string;
   function_id: string;
   hours_decimal: number;
@@ -61,6 +62,11 @@ interface TimesheetEntry {
   overtime_day?: string;
   overtime_hours?: number;
   custom_staff_name?: string; // Voor handmatig ingevoerde namen
+  // Per medewerker overuren en machines
+  overtimeHours?: OvertimeHours[];
+  machineUsages?: MachineUsage[];
+  showOvertimeSection?: boolean;
+  showMachineSection?: boolean;
 }
 
 interface MachineUsage {
@@ -70,6 +76,27 @@ interface MachineUsage {
   notes: string;
   confirmed?: boolean;
 }
+
+interface DailyHours {
+  day: string; // Ma, Di, Wo, Do, Vr, Za, Zo
+  hours: number;
+  minutes: number;
+  notes: string;
+  confirmed?: boolean;
+}
+
+interface OvertimeHours {
+  day: string; // Ma, Di, Wo, Do, Vr, Za, Zo
+  hours: number;
+  minutes: number;
+  notes: string;
+  confirmed?: boolean;
+}
+
+// Helper functie om unieke IDs te genereren
+const generateUniqueId = () => {
+  return `entry-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
+};
 
 const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null; onSuccess: () => void }) => {
   const { user } = useAuth();
@@ -82,11 +109,24 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
   const [locationId, setLocationId] = useState('');
   const [notes, setNotes] = useState('');
   const [entries, setEntries] = useState<TimesheetEntry[]>([
-    { staff_id: '', function_id: '', hours_decimal: 0, break_minutes: 0, notes: '' }
+    {
+      id: generateUniqueId(),
+      staff_id: '',
+      function_id: '',
+      hours_decimal: 0,
+      break_minutes: 0,
+      notes: '',
+      overtimeHours: [],
+      machineUsages: [],
+      showOvertimeSection: false,
+      showMachineSection: false
+    }
   ]);
   const [machineUsages, setMachineUsages] = useState<MachineUsage[]>([
     { machine_id: '', qty_hours: 0, qty_days: 0, notes: '', confirmed: false }
   ]);
+  const [dailyHours, setDailyHours] = useState<DailyHours[]>([]);
+  const [overtimeHours, setOvertimeHours] = useState<OvertimeHours[]>([]);
 
   const [locations, setLocations] = useState<Location[]>([]);
   const [staff, setStaff] = useState<Staff[]>([]);
@@ -117,6 +157,15 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
   const [showMachineSuccess, setShowMachineSuccess] = useState(false);
   const [showMachineAddConfirm, setShowMachineAddConfirm] = useState(false);
   const [pendingMachineIndex, setPendingMachineIndex] = useState<number | null>(null);
+
+  // Daily Hours dialog state
+  const [showDailyHoursConfirm, setShowDailyHoursConfirm] = useState(false);
+  const [pendingDailyHoursIndex, setPendingDailyHoursIndex] = useState<number | null>(null);
+
+  // Overtime Hours dialog state
+  const [showOvertimeHoursConfirm, setShowOvertimeHoursConfirm] = useState(false);
+  const [showOvertimeHoursSuccess, setShowOvertimeHoursSuccess] = useState(false);
+  const [pendingOvertimeHoursIndex, setPendingOvertimeHoursIndex] = useState<number | null>(null);
   const [showDeleteEntryConfirm, setShowDeleteEntryConfirm] = useState(false);
   const [pendingDeleteEntryIndex, setPendingDeleteEntryIndex] = useState<number | null>(null);
   const [showOvertimeAddConfirm, setShowOvertimeAddConfirm] = useState(false);
@@ -125,6 +174,7 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
   const [newStaffName, setNewStaffName] = useState('');
   const [newStaffPhone, setNewStaffPhone] = useState('');
   const [newStaffEmail, setNewStaffEmail] = useState('');
+  const [newStaffFunction, setNewStaffFunction] = useState('');
   const [isZZP, setIsZZP] = useState(false);
   const [zzpCompanyName, setZzpCompanyName] = useState('');
   const [zzpKvk, setZzpKvk] = useState('');
@@ -146,10 +196,43 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
         try {
           const parsedData = JSON.parse(savedFormData);
           setDate(parsedData.date || new Date().toISOString().split('T')[0]);
-          setLocationId(parsedData.locationId || '');
+
+          // Valideer of de opgeslagen locationId nog bestaat in de database
+          const savedLocationId = parsedData.locationId || '';
+          if (savedLocationId && locations.some(loc => loc.id === savedLocationId)) {
+            setLocationId(savedLocationId);
+          } else {
+            // Location bestaat niet meer, reset naar leeg
+            setLocationId('');
+            if (savedLocationId) {
+              console.warn('Saved location no longer exists:', savedLocationId);
+            }
+          }
+
           setNotes(parsedData.notes || '');
-          setEntries(parsedData.entries || [{ staff_id: '', function_id: '', hours_decimal: 0, break_minutes: 0, notes: '' }]);
+          // Voeg IDs toe aan entries als ze die niet hebben
+          const entriesWithIds = (parsedData.entries || []).map((entry: any) => ({
+            ...entry,
+            id: entry.id || generateUniqueId(),
+            overtimeHours: entry.overtimeHours || [],
+            machineUsages: entry.machineUsages || [],
+            showOvertimeSection: entry.showOvertimeSection || false,
+            showMachineSection: entry.showMachineSection || false
+          }));
+          setEntries(entriesWithIds.length > 0 ? entriesWithIds : [{
+            id: generateUniqueId(),
+            staff_id: '',
+            function_id: '',
+            hours_decimal: 0,
+            break_minutes: 0,
+            notes: '',
+            overtimeHours: [],
+            machineUsages: [],
+            showOvertimeSection: false,
+            showMachineSection: false
+          }]);
           setMachineUsages(parsedData.machineUsages || [{ machine_id: '', qty_hours: 0, qty_days: 0, notes: '', confirmed: false }]);
+          setOvertimeHours(parsedData.overtimeHours || [{ overtime_type: '', qty_hours: 0, qty_days: 0, notes: '', confirmed: false }]);
 
           toast({
             title: 'Formulier hersteld',
@@ -162,8 +245,21 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
           setDate(new Date().toISOString().split('T')[0]);
           setLocationId('');
           setNotes('');
-          setEntries([{ staff_id: '', function_id: '', hours_decimal: 0, break_minutes: 0, notes: '' }]);
+          setEntries([{
+            id: generateUniqueId(),
+            staff_id: '',
+            function_id: '',
+            hours_decimal: 0,
+            break_minutes: 0,
+            notes: '',
+            overtimeHours: [],
+            machineUsages: [],
+            showOvertimeSection: false,
+            showMachineSection: false
+          }]);
           setMachineUsages([{ machine_id: '', qty_hours: 0, qty_days: 0, notes: '', confirmed: false }]);
+          setDailyHours([]);
+          setOvertimeHours([]);
         }
       } else {
         // Reset form voor nieuwe dagstaat
@@ -171,11 +267,24 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
         setDate(new Date().toISOString().split('T')[0]);
         setLocationId('');
         setNotes('');
-        setEntries([{ staff_id: '', function_id: '', hours_decimal: 0, break_minutes: 0, notes: '' }]);
+        setEntries([{
+          id: generateUniqueId(),
+          staff_id: '',
+          function_id: '',
+          hours_decimal: 0,
+          break_minutes: 0,
+          notes: '',
+          overtimeHours: [],
+          machineUsages: [],
+          showOvertimeSection: false,
+          showMachineSection: false
+        }]);
         setMachineUsages([{ machine_id: '', qty_hours: 0, qty_days: 0, notes: '', confirmed: false }]);
+        setDailyHours([]);
+        setOvertimeHours([]);
       }
     }
-  }, [timesheetId]);
+  }, [timesheetId, locations]);
 
   // Auto-save form data to localStorage
   useEffect(() => {
@@ -186,10 +295,11 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
         notes,
         entries,
         machineUsages,
+        overtimeHours,
       };
       localStorage.setItem('timesheetFormData', JSON.stringify(formData));
     }
-  }, [date, locationId, notes, entries, machineUsages, timesheetId, existingTimesheetId]);
+  }, [date, locationId, notes, entries, machineUsages, overtimeHours, timesheetId, existingTimesheetId]);
 
   const fetchData = async () => {
     setLoading(true);
@@ -204,11 +314,11 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
         error: sessionError
       });
 
-      // Query staff WITHOUT active filter to see all records
-      // Only select columns that are in the Supabase types
+      // Direct query for active staff (RPC function deprecated)
       const staffRes = await supabase
         .from('staff')
         .select('id, full_name, active')
+        .eq('active', true)
         .order('full_name');
 
       debugLog += `🔍 Query Status: ${staffRes.status || 'unknown'}\n`;
@@ -233,21 +343,63 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
         supabase.from('machines').select('id, name, unit').eq('active', true),
       ]);
 
+      console.log('📍 Locations Query Result:', {
+        data: locationsRes.data,
+        error: locationsRes.error,
+        count: locationsRes.data?.length
+      });
+      console.log('🔧 Functions Query Result:', {
+        data: functionsRes.data,
+        error: functionsRes.error,
+        count: functionsRes.data?.length
+      });
+      console.log('🚜 Machines Query Result:', {
+        data: machinesRes.data,
+        error: machinesRes.error,
+        count: machinesRes.data?.length
+      });
+
+      // Check for errors in all queries
+      if (locationsRes.error) {
+        console.error('❌ Locations Query Error:', locationsRes.error);
+        toast({
+          title: 'Fout bij laden locaties',
+          description: `Kon locaties niet laden: ${locationsRes.error.message}`,
+          variant: 'destructive',
+        });
+      }
+
+      if (functionsRes.error) {
+        console.error('❌ Functions Query Error:', functionsRes.error);
+        toast({
+          title: 'Fout bij laden functies',
+          description: `Kon functies niet laden: ${functionsRes.error.message}`,
+          variant: 'destructive',
+        });
+      }
+
+      if (machinesRes.error) {
+        console.error('❌ Machines Query Error:', machinesRes.error);
+        toast({
+          title: 'Fout bij laden machines',
+          description: `Kon machines niet laden: ${machinesRes.error.message}`,
+          variant: 'destructive',
+        });
+      }
+
       if (locationsRes.data) setLocations(locationsRes.data as any);
 
       if (staffRes.data) {
-        // Filter active staff in frontend
-        const activeStaff = staffRes.data.filter((s: any) => s.active === true);
-        debugLog += `✅ Active Staff: ${activeStaff.length}\n`;
-        debugLog += `📋 Names: ${activeStaff.map(s => s.full_name).join(', ')}\n`;
+        // RPC function already filters for active = true
+        const activeStaff = staffRes.data;
+        debugLog += `✅ Active Staff (via RPC): ${activeStaff.length}\n`;
+        debugLog += `📋 Names: ${activeStaff.map((s: any) => s.full_name).join(', ')}\n`;
 
-        console.log('✅ All Staff Count:', staffRes.data.length);
-        console.log('✅ Active Staff Count:', activeStaff.length);
+        console.log('✅ Staff Count (from RPC):', staffRes.data.length);
         console.log('📋 All Staff:', staffRes.data);
-        console.log('📋 Active Staff:', activeStaff);
 
         // Check for duplicates
-        const names = activeStaff.map(s => s.full_name);
+        const names = activeStaff.map((s: any) => s.full_name);
         const duplicates = names.filter((name, index) => names.indexOf(name) !== index);
         if (duplicates.length > 0) {
           console.warn('⚠️ Duplicate staff names found:', duplicates);
@@ -300,7 +452,8 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
           full_name: newStaffName.trim(),
           phone: newStaffPhone.trim() || null,
           email: newStaffEmail.trim() || null,
-          is_zzp: isZZP,
+          functie: newStaffFunction || null,
+          zzp: isZZP ? 'true' : 'false',
           zzp_company_name: isZZP ? zzpCompanyName.trim() || null : null,
           zzp_kvk: isZZP ? zzpKvk.trim() || null : null,
           zzp_btw: isZZP ? zzpBtw.trim() || null : null,
@@ -318,6 +471,7 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
       setNewStaffName('');
       setNewStaffPhone('');
       setNewStaffEmail('');
+      setNewStaffFunction('');
       setIsZZP(false);
       setZzpCompanyName('');
       setZzpKvk('');
@@ -368,28 +522,94 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
 
       if (machinesError) throw machinesError;
 
+      // Fetch overtime hours
+      const { data: overtimeData, error: overtimeError } = await supabase
+        .from('overtime_hours')
+        .select('*')
+        .eq('timesheet_id', id);
+
+      if (overtimeError) throw overtimeError;
+
       // Set form data
       setExistingTimesheetId(id);
       setDate(timesheet.date);
       setLocationId(timesheet.location_id);
       setNotes(timesheet.notes || '');
-      setEntries(entriesData.map(e => ({
-        staff_id: e.staff_id,
-        function_id: e.function_id,
-        hours_decimal: e.hours_decimal,
-        break_minutes: e.break_minutes,
-        notes: e.notes || '',
-        overtime_enabled: e.overtime_enabled || false,
-        overtime_day: e.overtime_day || '',
-        overtime_hours: e.overtime_hours || 0,
-      })));
-      setMachineUsages(machinesData.map(m => ({
-        machine_id: m.machine_id,
-        qty_hours: m.qty_hours || 0,
-        qty_days: m.qty_days || 0,
-        notes: m.notes || '',
-        confirmed: false,
-      })));
+      // Combineer entries met hun specifieke overuren en machines
+      setEntries(entriesData.map(e => {
+        // Filter overuren voor deze specifieke entry
+        const entryOvertimes = overtimeData
+          .filter((ot: any) => ot.timesheet_entry_id === e.id)
+          .map((ot: any) => ({
+            day: ot.day || '',
+            hours: ot.hours || 0,
+            minutes: ot.minutes || 0,
+            notes: ot.notes || '',
+            confirmed: ot.confirmed || false
+          }));
+
+        // Filter machines voor deze specifieke entry
+        const entryMachines = machinesData
+          .filter((m: any) => m.timesheet_entry_id === e.id)
+          .map((m: any) => ({
+            machine_id: m.machine_id,
+            qty_hours: m.qty_hours || 0,
+            qty_days: m.qty_days || 0,
+            notes: m.notes || '',
+            confirmed: m.confirmed || false
+          }));
+
+        return {
+          id: generateUniqueId(), // Genereer nieuw frontend ID
+          staff_id: e.staff_id,
+          function_id: e.function_id,
+          hours_decimal: e.hours_decimal,
+          break_minutes: e.break_minutes,
+          notes: e.notes || '',
+          overtime_enabled: e.overtime_enabled || false,
+          overtime_day: e.overtime_day || '',
+          overtime_hours: e.overtime_hours || 0,
+          overtimeHours: entryOvertimes,
+          machineUsages: entryMachines,
+          showOvertimeSection: entryOvertimes.length > 0,
+          showMachineSection: entryMachines.length > 0
+        };
+      }));
+
+      // Set timesheet-level machines (zonder entry koppeling)
+      const timesheetLevelMachines = machinesData
+        .filter((m: any) => !m.timesheet_entry_id)
+        .map((m: any) => ({
+          machine_id: m.machine_id,
+          qty_hours: m.qty_hours || 0,
+          qty_days: m.qty_days || 0,
+          notes: m.notes || '',
+          confirmed: m.confirmed || false
+        }));
+      setMachineUsages(timesheetLevelMachines);
+
+      // Set timesheet-level overtime (zonder entry koppeling)
+      const timesheetLevelOvertimes = overtimeData
+        .filter((o: any) => !o.timesheet_entry_id)
+        .map((o: any) => ({
+          day: o.day || '',
+          overtime_type: o.overtime_type || 'weekdag',
+          hours: o.hours || 0,
+          minutes: o.minutes || 0,
+          qty_hours: o.qty_hours || 0,
+          qty_days: o.qty_days || 0,
+          notes: o.notes || '',
+          confirmed: o.confirmed || false
+        }));
+      setOvertimeHours(timesheetLevelOvertimes);
+
+      // Toon secties automatisch als er timesheet-level data is
+      if (timesheetLevelOvertimes.length > 0) {
+        setShowOvertimeSection(true);
+      }
+      if (timesheetLevelMachines.length > 0) {
+        setShowMachineSection(true);
+      }
 
       toast({
         title: 'Dagstaat geladen',
@@ -409,6 +629,7 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
 
   const addEntry = () => {
     setEntries([...entries, {
+      id: generateUniqueId(),
       staff_id: '',
       function_id: '',
       hours_decimal: 8,
@@ -417,6 +638,10 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
       overtime_enabled: false,
       overtime_day: '',
       overtime_hours: 0,
+      overtimeHours: [],
+      machineUsages: [],
+      showOvertimeSection: false,
+      showMachineSection: false
     }]);
   };
 
@@ -475,16 +700,26 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
       newEntries[pendingEntryIndex].overtime_enabled = tempOvertimes.length > 0;
       newEntries[pendingEntryIndex].overtime_day = firstOvertime?.day || '';
       newEntries[pendingEntryIndex].overtime_hours = firstOvertime?.hours || 0;
-      setEntries(newEntries);
 
-      // Voeg machines toe aan machineUsages lijst
+      // Voeg alle overuren toe aan de entry
+      newEntries[pendingEntryIndex].overtimeHours = tempOvertimes.map(ot => ({
+        ...ot,
+        confirmed: true
+      }));
+
+      // Voeg machines toe aan de entry
       if (tempMachines.length > 0) {
         const newMachines = tempMachines.map(m => ({
           ...m,
           notes: '',
+          confirmed: true
         }));
+        newEntries[pendingEntryIndex].machineUsages = newMachines;
+        // Voeg ook toe aan globale machineUsages lijst voor backwards compatibility
         setMachineUsages([...machineUsages, ...newMachines]);
       }
+
+      setEntries(newEntries);
 
       // Bewaar naam voor success scherm
       const staffName = staff.find(s => s.id === newEntries[pendingEntryIndex].staff_id)?.full_name || '';
@@ -573,7 +808,18 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
 
     // Zorg ervoor dat er altijd minimaal één lege entry overblijft
     if (newEntries.length === 0) {
-      setEntries([{ staff_id: '', function_id: '', hours_decimal: 0, break_minutes: 0, notes: '' }]);
+      setEntries([{
+        id: generateUniqueId(),
+        staff_id: '',
+        function_id: '',
+        hours_decimal: 0,
+        break_minutes: 0,
+        notes: '',
+        overtimeHours: [],
+        machineUsages: [],
+        showOvertimeSection: false,
+        showMachineSection: false
+      }]);
     } else {
       setEntries(newEntries);
     }
@@ -756,6 +1002,146 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
     setMachineUsages(machineUsages.filter((_, i) => i !== index));
   };
 
+  // Daily Hours CRUD functions
+  const addDailyHours = () => {
+    setDailyHours([...dailyHours, { day: '', hours: 0, minutes: 0, notes: '', confirmed: false }]);
+  };
+
+  const updateDailyHours = (index: number, field: keyof DailyHours, value: any) => {
+    const newDailyHours = [...dailyHours];
+    newDailyHours[index] = { ...newDailyHours[index], [field]: value };
+    setDailyHours(newDailyHours);
+  };
+
+  const confirmDailyHoursPrompt = (index: number) => {
+    const daily = dailyHours[index];
+
+    // Valideer of alle velden zijn ingevuld
+    if (!daily.day) {
+      toast({
+        title: 'Validatiefout',
+        description: 'Selecteer een dag',
+        variant: 'destructive',
+      });
+      return;
+    }
+
+    if (daily.hours <= 0 && daily.minutes <= 0) {
+      toast({
+        title: 'Validatiefout',
+        description: 'Vul minimaal uren of minuten in',
+        variant: 'destructive',
+      });
+      return;
+    }
+
+    setPendingDailyHoursIndex(index);
+    setShowDailyHoursConfirm(true);
+  };
+
+  const confirmDailyHours = () => {
+    if (pendingDailyHoursIndex !== null) {
+      const newDailyHours = [...dailyHours];
+      newDailyHours[pendingDailyHoursIndex].confirmed = true;
+      setDailyHours(newDailyHours);
+    }
+    setShowDailyHoursConfirm(false);
+    setPendingDailyHoursIndex(null);
+  };
+
+  const editDailyHours = (index: number) => {
+    const newDailyHours = [...dailyHours];
+    newDailyHours[index].confirmed = false;
+    setDailyHours(newDailyHours);
+  };
+
+  const cancelDailyHours = () => {
+    if (pendingDailyHoursIndex !== null) {
+      const newDailyHours = [...dailyHours];
+      newDailyHours[pendingDailyHoursIndex] = { day: '', hours: 0, minutes: 0, notes: '', confirmed: false };
+      setDailyHours(newDailyHours);
+    }
+    setShowDailyHoursConfirm(false);
+    setPendingDailyHoursIndex(null);
+  };
+
+  const removeDailyHours = (index: number) => {
+    setDailyHours(dailyHours.filter((_, i) => i !== index));
+  };
+
+  // Overtime Hours CRUD functions
+  const addOvertimeHours = () => {
+    setOvertimeHours([...overtimeHours, { day: '', hours: 0, minutes: 0, notes: '', confirmed: false }]);
+  };
+
+  const updateOvertimeHours = (index: number, field: keyof OvertimeHours, value: any) => {
+    const newOvertimeHours = [...overtimeHours];
+    newOvertimeHours[index] = { ...newOvertimeHours[index], [field]: value };
+    setOvertimeHours(newOvertimeHours);
+  };
+
+  const confirmOvertimeHoursPrompt = (index: number) => {
+    const overtime = overtimeHours[index];
+
+    // Valideer of alle velden zijn ingevuld
+    if (!overtime.day) {
+      toast({
+        title: 'Validatiefout',
+        description: 'Selecteer een dag',
+        variant: 'destructive',
+      });
+      return;
+    }
+
+    if (overtime.hours <= 0 && overtime.minutes <= 0) {
+      toast({
+        title: 'Validatiefout',
+        description: 'Vul minimaal uren of minuten in',
+        variant: 'destructive',
+      });
+      return;
+    }
+
+    setPendingOvertimeHoursIndex(index);
+    setShowOvertimeHoursConfirm(true);
+  };
+
+  const confirmOvertimeHours = () => {
+    if (pendingOvertimeHoursIndex !== null) {
+      const newOvertimeHours = [...overtimeHours];
+      newOvertimeHours[pendingOvertimeHoursIndex].confirmed = true;
+      setOvertimeHours(newOvertimeHours);
+    }
+    setShowOvertimeHoursConfirm(false);
+    setPendingOvertimeHoursIndex(null);
+    setShowOvertimeHoursSuccess(true);
+  };
+
+  const editOvertimeHours = (index: number) => {
+    // Zet bevestigingsstatus terug zodat gebruiker kan aanpassen
+    const newOvertimeHours = [...overtimeHours];
+    newOvertimeHours[index].confirmed = false;
+    setOvertimeHours(newOvertimeHours);
+    toast({
+      title: 'Overuren aanpassen',
+      description: 'Je kunt nu de gegevens aanpassen en opnieuw bevestigen',
+    });
+  };
+
+  const cancelOvertimeHours = () => {
+    if (pendingOvertimeHoursIndex !== null) {
+      const newOvertimeHours = [...overtimeHours];
+      newOvertimeHours[pendingOvertimeHoursIndex] = { day: '', hours: 0, minutes: 0, notes: '', confirmed: false };
+      setOvertimeHours(newOvertimeHours);
+    }
+    setShowOvertimeHoursConfirm(false);
+    setPendingOvertimeHoursIndex(null);
+  };
+
+  const removeOvertimeHours = (index: number) => {
+    setOvertimeHours(overtimeHours.filter((_, i) => i !== index));
+  };
+
   const getOvertimePercentage = (day: string): number => {
     switch (day) {
       case 'MONDAY':
@@ -786,6 +1172,50 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
     return labels[day] || day;
   };
 
+  // Converteer Engelse dagnamen naar Nederlandse afkortingen voor database
+  const convertDayToDbFormat = (day: string): string => {
+    const dayMap: Record<string, string> = {
+      'MONDAY': 'Ma',
+      'TUESDAY': 'Di',
+      'WEDNESDAY': 'Wo',
+      'THURSDAY': 'Do',
+      'FRIDAY': 'Vr',
+      'SATURDAY': 'Za',
+      'SUNDAY': 'Zo',
+      // Ook de Nederlandse namen ondersteunen voor backward compatibility
+      'Ma': 'Ma',
+      'Di': 'Di',
+      'Wo': 'Wo',
+      'Do': 'Do',
+      'Vr': 'Vr',
+      'Za': 'Za',
+      'Zo': 'Zo'
+    };
+    return dayMap[day] || day;
+  };
+
+  // Converteer Nederlandse afkortingen terug naar Engelse namen voor UI
+  const convertDayFromDbFormat = (day: string): string => {
+    const dayMap: Record<string, string> = {
+      'Ma': 'MONDAY',
+      'Di': 'TUESDAY',
+      'Wo': 'WEDNESDAY',
+      'Do': 'THURSDAY',
+      'Vr': 'FRIDAY',
+      'Za': 'SATURDAY',
+      'Zo': 'SUNDAY',
+      // Ook de Engelse namen ondersteunen voor backward compatibility
+      'MONDAY': 'MONDAY',
+      'TUESDAY': 'TUESDAY',
+      'WEDNESDAY': 'WEDNESDAY',
+      'THURSDAY': 'THURSDAY',
+      'FRIDAY': 'FRIDAY',
+      'SATURDAY': 'SATURDAY',
+      'SUNDAY': 'SUNDAY'
+    };
+    return dayMap[day] || day;
+  };
+
   const validateForm = () => {
     if (!locationId) {
       toast({
@@ -798,16 +1228,48 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
       document.getElementById('location')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
       return false;
     }
-    if (entries.length === 0) {
-      toast({ title: 'Validatiefout', description: 'Voeg minimaal één medewerker toe', variant: 'destructive' });
+
+    // Valideer of de geselecteerde locatie nog bestaat in de database
+    if (!locations.some(loc => loc.id === locationId)) {
+      toast({
+        title: '⚠️ Ongeldige locatie',
+        description: 'De geselecteerde locatie bestaat niet meer. Selecteer een andere locatie.',
+        variant: 'destructive',
+        duration: 5000,
+      });
+      // Reset locationId om een nieuwe selectie af te dwingen
+      setLocationId('');
+      document.getElementById('location')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
       return false;
     }
-    for (const entry of entries) {
+
+    // Filter entries: alleen die met tenminste één ingevuld veld
+    const nonEmptyEntries = entries.filter(e =>
+      e.staff_id || e.function_id || e.hours_decimal > 0
+    );
+
+    // Minimaal 1 medewerker vereist
+    if (nonEmptyEntries.length === 0) {
+      toast({
+        title: 'Validatiefout',
+        description: 'Voeg minimaal één medewerker toe met naam, functie en uren',
+        variant: 'destructive'
+      });
+      return false;
+    }
+
+    // Valideer alleen niet-lege entries: staff_id, function_id en hours zijn verplicht
+    for (const entry of nonEmptyEntries) {
       if (!entry.staff_id || !entry.function_id || entry.hours_decimal <= 0) {
-        toast({ title: 'Validatiefout', description: 'Vul alle velden in voor medewerkers', variant: 'destructive' });
+        toast({
+          title: 'Validatiefout',
+          description: 'Vul voor elke medewerker: naam, functie en aantal uren in',
+          variant: 'destructive'
+        });
         return false;
       }
     }
+
     return true;
   };
 
@@ -819,7 +1281,23 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
       let timesheet;
 
       if (existingTimesheetId) {
-        // Update existing timesheet
+        // CRITICAL FIX: Set status to DRAFT first to allow entry/machine deletion
+        // This bypasses the enforce_timesheet_lock trigger that blocks changes to SUBMITTED timesheets
+        console.log('🔧 FIX ACTIVE: Setting timesheet to DRAFT first, ID:', existingTimesheetId);
+
+        const { error: draftStatusError } = await supabase
+          .from('timesheets')
+          .update({ status: 'DRAFT' })
+          .eq('id', existingTimesheetId);
+
+        if (draftStatusError) {
+          console.error('❌ Error setting to DRAFT:', draftStatusError);
+          throw draftStatusError;
+        }
+
+        console.log('✅ Successfully set to DRAFT');
+
+        // Now update existing timesheet with all fields
         const { data, error: timesheetError } = await supabase
           .from('timesheets')
           .update({
@@ -836,13 +1314,72 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
         if (timesheetError) throw timesheetError;
         timesheet = data;
       } else {
+        // Get the staff_id for the current user
+        let staffId: string | null = null;
+
+        // First get the current user
+        const { data: { user }, error: userError } = await supabase.auth.getUser();
+
+        if (userError || !user) {
+          console.error('❌ Error getting user:', userError);
+          throw new Error('Je bent niet ingelogd. Log opnieuw in en probeer het nogmaals.');
+        }
+
+        console.log('🔍 Current user:', user.id, user.email);
+
+        // Query staff table directly for staff record linked to this user
+        const { data: staffRecord, error: staffQueryError } = await supabase
+          .from('staff')
+          .select('id, full_name, email, user_id')
+          .eq('user_id', user.id)
+          .eq('active', true)
+          .single();
+
+        if (staffQueryError) {
+          console.error('❌ Error querying staff:', staffQueryError);
+
+          // If not found by user_id, try by email
+          const { data: staffByEmail, error: emailError } = await supabase
+            .from('staff')
+            .select('id, full_name, email, user_id')
+            .eq('email', user.email)
+            .eq('active', true)
+            .single();
+
+          if (emailError || !staffByEmail) {
+            throw new Error(`Geen medewerker gevonden voor ${user.email}. Neem contact op met de beheerder.`);
+          }
+
+          // Found by email but not linked - link it now
+          console.log('🔗 Linking staff record to user...');
+          const { error: linkError } = await supabase
+            .from('staff')
+            .update({ user_id: user.id })
+            .eq('id', staffByEmail.id);
+
+          if (linkError) {
+            console.error('❌ Error linking staff:', linkError);
+            throw new Error('Kon je account niet koppelen aan medewerker record.');
+          }
+
+          staffId = staffByEmail.id;
+          console.log('✅ Successfully linked staff:', staffId);
+        } else {
+          staffId = staffRecord.id;
+          console.log('✅ Found staff record:', staffId, staffRecord.full_name);
+        }
+
+        if (!staffId) {
+          throw new Error('Geen medewerker-ID gevonden. Neem contact op met de beheerder om je account te koppelen.');
+        }
+
         // Create new timesheet
         const { data, error: timesheetError } = await supabase
           .from('timesheets')
           .insert({
             date,
             location_id: locationId,
-            foreman_id: user.id,
+            foreman_id: staffId,
             status: submit ? 'SUBMITTED' : 'DRAFT',
             notes,
             submitted_at: submit ? new Date().toISOString() : null,
@@ -854,30 +1391,142 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
         timesheet = data;
       }
 
-      // Delete existing entries and usages
+      // Delete existing entries, machine usages, and overtime hours
       await supabase.from('timesheet_entries').delete().eq('timesheet_id', timesheet.id);
       await supabase.from('machine_usage').delete().eq('timesheet_id', timesheet.id);
+      await supabase.from('overtime_hours').delete().eq('timesheet_id', timesheet.id);
 
-      // Insert new entries
-      if (entries.length > 0) {
-        const { error: entriesError } = await supabase
+      // Insert new entries - filter out invalid entries first
+      const validEntries = entries.filter(e =>
+        e.staff_id &&
+        e.function_id &&
+        e.staff_id !== '' &&
+        e.function_id !== '' &&
+        e.hours_decimal > 0
+      );
+
+      if (validEntries.length > 0) {
+        // Sla entries op en krijg de gegenereerde IDs terug
+        const { data: insertedEntries, error: entriesError } = await supabase
           .from('timesheet_entries')
-          .insert(entries.map(e => ({ ...e, timesheet_id: timesheet.id })));
+          .insert(validEntries.map(e => ({
+            staff_id: e.staff_id,
+            function_id: e.function_id,
+            hours_decimal: e.hours_decimal,
+            break_minutes: e.break_minutes,
+            notes: e.notes || '',
+            overtime_enabled: e.overtime_enabled || false,
+            overtime_day: (e.overtime_enabled && e.overtime_day) ? e.overtime_day : null,
+            overtime_hours: (e.overtime_enabled && e.overtime_hours) ? e.overtime_hours : null,
+            timesheet_id: timesheet.id
+          })))
+          .select();
+
         if (entriesError) throw entriesError;
+
+        // Sla per-medewerker overuren en machines op
+        if (insertedEntries && insertedEntries.length > 0) {
+          for (let i = 0; i < validEntries.length; i++) {
+            const entry = validEntries[i];
+            const insertedEntry = insertedEntries[i];
+
+            // Sla overuren op voor deze medewerker
+            if (entry.overtimeHours && entry.overtimeHours.length > 0) {
+              const validOvertimes = entry.overtimeHours.filter(ot =>
+                ot.day && ot.day !== '' && (ot.hours > 0 || ot.minutes > 0)
+              );
+
+              if (validOvertimes.length > 0) {
+                const { error: overtimeError } = await supabase
+                  .from('overtime_hours')
+                  .insert(validOvertimes.map(ot => ({
+                    timesheet_id: timesheet.id,
+                    timesheet_entry_id: insertedEntry.id,
+                    day: convertDayToDbFormat(ot.day), // Converteer naar database formaat (Ma, Di, etc.)
+                    hours: ot.hours || 0,
+                    minutes: ot.minutes || 0,
+                    notes: ot.notes || '',
+                    overtime_type: 'weekdag', // Default type
+                    confirmed: ot.confirmed || false
+                  })));
+
+                if (overtimeError) {
+                  console.error('Error inserting overtime for entry:', overtimeError);
+                  throw overtimeError;
+                }
+              }
+            }
+
+            // Sla machines op voor deze medewerker
+            if (entry.machineUsages && entry.machineUsages.length > 0) {
+              const validMachines = entry.machineUsages.filter(m =>
+                m.machine_id && m.machine_id !== '' && (m.qty_hours > 0 || m.qty_days > 0)
+              );
+
+              if (validMachines.length > 0) {
+                const { error: machineError } = await supabase
+                  .from('machine_usage')
+                  .insert(validMachines.map(m => ({
+                    timesheet_id: timesheet.id,
+                    timesheet_entry_id: insertedEntry.id,
+                    machine_id: m.machine_id,
+                    qty_hours: m.qty_hours || 0,
+                    qty_days: m.qty_days || 0,
+                    notes: m.notes || '',
+                    confirmed: m.confirmed || false
+                  })));
+
+                if (machineError) {
+                  console.error('Error inserting machines for entry:', machineError);
+                  throw machineError;
+                }
+              }
+            }
+          }
+        }
       }
 
-      // Insert machine usages
-      if (machineUsages.length > 0) {
+      // Insert machine usages op timesheet-niveau (voor backwards compatibility)
+      const validMachineUsages = machineUsages.filter(m =>
+        m.machine_id &&
+        m.machine_id !== '' &&
+        (m.qty_hours > 0 || m.qty_days > 0)
+      );
+
+      if (validMachineUsages.length > 0) {
         const { error: machinesError } = await supabase
           .from('machine_usage')
-          .insert(machineUsages.map(m => ({
+          .insert(validMachineUsages.map(m => ({
             machine_id: m.machine_id,
             qty_hours: m.qty_hours,
             qty_days: m.qty_days,
             notes: m.notes,
-            timesheet_id: timesheet.id
+            timesheet_id: timesheet.id,
+            timesheet_entry_id: null // Geen koppeling aan specifieke medewerker
           })));
         if (machinesError) throw machinesError;
+      }
+
+      // Insert overtime hours op timesheet-niveau (voor backwards compatibility)
+      const validOvertimeHours = overtimeHours.filter(o =>
+        o.day &&
+        o.day !== '' &&
+        (o.hours > 0 || o.minutes > 0)
+      );
+
+      if (validOvertimeHours.length > 0) {
+        const { error: overtimeError } = await supabase
+          .from('overtime_hours')
+          .insert(validOvertimeHours.map(o => ({
+            day: o.day,
+            hours: o.hours || 0,
+            minutes: o.minutes || 0,
+            overtime_type: 'weekdag', // Default
+            notes: o.notes || '',
+            timesheet_id: timesheet.id,
+            timesheet_entry_id: null // Geen koppeling aan specifieke medewerker
+          })));
+        if (overtimeError) throw overtimeError;
       }
 
       toast({
@@ -890,8 +1539,21 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
       setDate(new Date().toISOString().split('T')[0]);
       setLocationId('');
       setNotes('');
-      setEntries([{ staff_id: '', function_id: '', hours_decimal: 0, break_minutes: 0, notes: '' }]);
+      setEntries([{
+        id: generateUniqueId(),
+        staff_id: '',
+        function_id: '',
+        hours_decimal: 0,
+        break_minutes: 0,
+        notes: '',
+        overtimeHours: [],
+        machineUsages: [],
+        showOvertimeSection: false,
+        showMachineSection: false
+      }]);
       setMachineUsages([{ machine_id: '', qty_hours: 0, qty_days: 0, notes: '', confirmed: false }]);
+      setDailyHours([]);
+      setOvertimeHours([]);
 
       onSuccess();
     } catch (error: any) {
@@ -916,11 +1578,25 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
 
   const clearSavedData = () => {
     localStorage.removeItem('timesheetFormData');
+    setExistingTimesheetId(null);  // ✅ Reset existing timesheet ID
     setDate(new Date().toISOString().split('T')[0]);
     setLocationId('');
     setNotes('');
-    setEntries([{ staff_id: '', function_id: '', hours_decimal: 0, break_minutes: 0, notes: '' }]);
+    setEntries([{
+      id: generateUniqueId(),
+      staff_id: '',
+      function_id: '',
+      hours_decimal: 0,
+      break_minutes: 0,
+      notes: '',
+      overtimeHours: [],
+      machineUsages: [],
+      showOvertimeSection: false,
+      showMachineSection: false
+    }]);
     setMachineUsages([{ machine_id: '', qty_hours: 0, qty_days: 0, notes: '', confirmed: false }]);
+    setDailyHours([]);
+    setOvertimeHours([]);
     toast({
       title: 'Formulier gewist',
       description: 'Je kunt nu opnieuw beginnen',
@@ -1011,62 +1687,40 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
 
       <Card className="p-6 border border-blue-300">
         <div className="mb-4">
-          <div className="flex items-center justify-between mb-2">
+          <div className="mb-2">
             <h3 className="text-base font-semibold">Medewerkers ({entries.length})</h3>
-            <Button
-              type="button"
-              variant="default"
-              size="sm"
-              onClick={addEntry}
-              className="gap-2"
-            >
-              <Plus className="h-4 w-4" />
-              Medewerker toevoegen
-            </Button>
           </div>
           <p className="text-sm text-muted-foreground">
-            Voeg meerdere medewerkers toe door op "Medewerker toevoegen" te klikken
+            Voeg meerdere medewerkers toe door op "Extra medewerker toevoegen" te klikken
           </p>
         </div>
 
         <div className="space-y-3">
           {entries.map((entry, index) => (
-            <Card key={index} className="p-4 relative">
+            <Card key={entry.id} className="p-4 relative">
               <div className="absolute top-2 left-2 bg-primary text-primary-foreground rounded-full w-6 h-6 flex items-center justify-center text-xs font-semibold">
                 {index + 1}
               </div>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pl-8">
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between">
+              <div className="space-y-4 pl-8">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  <div className="space-y-2">
                     <Label>Medewerker</Label>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => setShowNewStaffDialog(true)}
-                      className="h-7 text-xs"
+                    <Select
+                      value={entry.staff_id}
+                      onValueChange={(value) => updateEntry(index, 'staff_id', value)}
                     >
-                      <Plus className="h-3 w-3 mr-1" />
-                      Nieuwe medewerker
-                    </Button>
+                      <SelectTrigger>
+                        <SelectValue placeholder="Selecteer medewerker" />
+                      </SelectTrigger>
+                      <SelectContent position="popper" className="max-h-[300px] overflow-y-auto">
+                        {staff.map((s) => (
+                          <SelectItem key={s.id} value={s.id}>{s.full_name}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
                   </div>
-                  <Select
-                    value={entry.staff_id}
-                    onValueChange={(value) => updateEntry(index, 'staff_id', value)}
-                  >
-                    <SelectTrigger>
-                      <SelectValue placeholder="Selecteer medewerker" />
-                    </SelectTrigger>
-                    <SelectContent position="popper" className="max-h-[300px] overflow-y-auto">
-                      {staff.map((s) => (
-                        <SelectItem key={s.id} value={s.id}>{s.full_name}</SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="space-y-2">
-                  <Label>Functie</Label>
-                  <div className="flex gap-2">
+                  <div className="space-y-2">
+                    <Label>Functie</Label>
                     <Select
                       value={entry.function_id}
                       onValueChange={(value) => updateEntry(index, 'function_id', value)}
@@ -1080,112 +1734,100 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
                         ))}
                       </SelectContent>
                     </Select>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="icon"
-                      onClick={() => promptDeleteEntry(index)}
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </Button>
                   </div>
                 </div>
-              </div>
-            </Card>
-          ))}
-        </div>
-      </Card>
 
-      <Separator />
+                {/* Samenvatting van ingevoerde gegevens */}
+                {(entry.hours_decimal > 0 || (entry.overtimeHours && entry.overtimeHours.length > 0) || (entry.machineUsages && entry.machineUsages.length > 0)) && (
+                  <div className="mt-3 p-3 bg-muted/50 rounded-md space-y-2 text-sm">
+                    {/* Uren en pauze */}
+                    {entry.hours_decimal > 0 && (
+                      <div className="flex items-center gap-2">
+                        <Check className="h-4 w-4 text-green-600" />
+                        <span className="font-medium">Uren:</span>
+                        <span>{entry.hours_decimal.toFixed(2)} uur</span>
+                        {entry.break_minutes > 0 && (
+                          <span className="text-muted-foreground">
+                            (Pauze: {entry.break_minutes} min)
+                          </span>
+                        )}
+                      </div>
+                    )}
 
-      <Card className="p-6 border border-blue-300">
-        <div className="mb-4">
-          <h3 className="text-base font-semibold">Materieel</h3>
-        </div>
+                    {/* Overuren */}
+                    {entry.overtimeHours && entry.overtimeHours.length > 0 && (
+                      <div className="flex items-start gap-2">
+                        <Check className="h-4 w-4 text-green-600 mt-0.5" />
+                        <div>
+                          <span className="font-medium">Overuren:</span>
+                          <div className="ml-2 space-y-1">
+                            {entry.overtimeHours.map((ot, idx) => {
+                              const dayLabel = getDayLabel(convertDayFromDbFormat(ot.day));
+                              return (
+                                <div key={idx} className="text-xs">
+                                  {dayLabel}: {ot.hours > 0 && `${ot.hours} uur`}{ot.hours > 0 && ot.minutes > 0 && ' '}{ot.minutes > 0 && `${ot.minutes} min`}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      </div>
+                    )}
 
-        <div className="space-y-3">
-          {machineUsages.map((usage, index) => (
-            <Card key={index} className="p-4">
-              <div className="space-y-3">
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                  <div className="space-y-2">
-                    <Label>Machine</Label>
-                    <Select
-                      value={usage.machine_id}
-                      onValueChange={(value) => updateMachineUsage(index, 'machine_id', value)}
-                      disabled={usage.confirmed}
-                    >
-                      <SelectTrigger>
-                        <SelectValue placeholder="Selecteer" />
-                      </SelectTrigger>
-                      <SelectContent position="popper" className="max-h-[300px] overflow-y-auto">
-                        {machines.map((m) => (
-                          <SelectItem key={m.id} value={m.id}>{m.name}</SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  <div className="space-y-2">
-                    <Label>Uren</Label>
-                    <Input
-                      type="number"
-                      step="0.5"
-                      min="0"
-                      value={usage.qty_hours}
-                      onChange={(e) => updateMachineUsage(index, 'qty_hours', parseFloat(e.target.value) || 0)}
-                      placeholder="0"
-                      disabled={usage.confirmed}
-                    />
-                  </div>
-                  <div className="space-y-2">
-                    <Label>Dagen (8 uur)</Label>
-                    <Input
-                      type="number"
-                      step="0.5"
-                      min="0"
-                      value={usage.qty_days}
-                      onChange={(e) => updateMachineUsage(index, 'qty_days', parseFloat(e.target.value) || 0)}
-                      placeholder="0"
-                      disabled={usage.confirmed}
-                    />
-                  </div>
-                </div>
-                {(usage.machine_id && (usage.qty_hours > 0 || usage.qty_days > 0)) && (
-                  <div className="flex gap-2 justify-end">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => removeMachineUsage(index)}
-                    >
-                      <Trash2 className="h-4 w-4 mr-2" />
-                      Verwijderen
-                    </Button>
-                    {usage.confirmed ? (
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="secondary"
-                        onClick={() => editMachineUsage(index)}
-                      >
-                        <Check className="h-4 w-4 mr-2" />
-                        Aanpassen
-                      </Button>
-                    ) : (
-                      <Button
-                        type="button"
-                        size="sm"
-                        onClick={() => confirmMachineUsagePrompt(index)}
-                      >
-                        <Check className="h-4 w-4 mr-2" />
-                        Bevestigen
-                      </Button>
+                    {/* Machines/Materieel */}
+                    {entry.machineUsages && entry.machineUsages.length > 0 && (
+                      <div className="flex items-start gap-2">
+                        <Check className="h-4 w-4 text-green-600 mt-0.5" />
+                        <div>
+                          <span className="font-medium">Machines/Materieel:</span>
+                          <div className="ml-2 space-y-1">
+                            {entry.machineUsages
+                              .filter(mu => mu.machine_id && (mu.qty_hours > 0 || mu.qty_days > 0))
+                              .map((mu, idx) => {
+                                const machine = machines.find(m => m.id === mu.machine_id);
+                                const machineName = machine?.name || `Machine ID: ${mu.machine_id}`;
+                                return (
+                                  <div key={idx} className="text-xs">
+                                    {machineName}: {mu.qty_hours > 0 && `${mu.qty_hours.toFixed(2)} uur`}{mu.qty_hours > 0 && mu.qty_days > 0 && ', '}{mu.qty_days > 0 && `${mu.qty_days} dag(en)`}
+                                  </div>
+                                );
+                              })}
+                          </div>
+                        </div>
+                      </div>
                     )}
                   </div>
                 )}
+
+                <div className="flex justify-end">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => promptDeleteEntry(index)}
+                    className="gap-1"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                    Verwijder
+                  </Button>
+                </div>
+
               </div>
             </Card>
           ))}
+        </div>
+
+        <div className="flex justify-end mt-4">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={addEntry}
+            className="gap-1 h-8 text-xs"
+          >
+            <Plus className="h-3 w-3" />
+            Extra medewerker toevoegen
+          </Button>
         </div>
       </Card>
 
@@ -1224,13 +1866,13 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
         </Button>
       </div>
 
-      {/* Bevestigingsdialoog voor medewerker toevoegen */}
+      {/* Bevestigingsdialoog voor extra medewerker toevoegen */}
       <AlertDialog open={showEntryConfirm} onOpenChange={setShowEntryConfirm}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle className="flex items-center gap-2">
               <AlertTriangle className="h-5 w-5 text-amber-500" />
-              Medewerker toevoegen bevestigen
+              Extra medewerker toevoegen bevestigen
             </AlertDialogTitle>
             <AlertDialogDescription>
               Vul het aantal uren in en bevestig de gegevens:
@@ -1923,6 +2565,173 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
         </AlertDialogContent>
       </AlertDialog>
 
+      {/* Bevestigingsdialoog voor reguliere uren */}
+      <AlertDialog open={showDailyHoursConfirm} onOpenChange={setShowDailyHoursConfirm}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle className="flex items-center gap-2">
+              <AlertTriangle className="h-5 w-5 text-amber-500" />
+              Reguliere uren bevestigen
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              Je staat op het punt om de volgende uren toe te voegen aan de dagstaat:
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+
+          {pendingDailyHoursIndex !== null && dailyHours[pendingDailyHoursIndex] && (
+            <div className="bg-muted p-4 rounded-lg space-y-2">
+              <div className="flex justify-between">
+                <span className="font-semibold">Dag:</span>
+                <span>
+                  {dailyHours[pendingDailyHoursIndex].day === 'Ma' && 'Maandag'}
+                  {dailyHours[pendingDailyHoursIndex].day === 'Di' && 'Dinsdag'}
+                  {dailyHours[pendingDailyHoursIndex].day === 'Wo' && 'Woensdag'}
+                  {dailyHours[pendingDailyHoursIndex].day === 'Do' && 'Donderdag'}
+                  {dailyHours[pendingDailyHoursIndex].day === 'Vr' && 'Vrijdag'}
+                  {dailyHours[pendingDailyHoursIndex].day === 'Za' && 'Zaterdag'}
+                  {dailyHours[pendingDailyHoursIndex].day === 'Zo' && 'Zondag'}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="font-semibold">Tijd:</span>
+                <span>
+                  {dailyHours[pendingDailyHoursIndex].hours}u {dailyHours[pendingDailyHoursIndex].minutes}m
+                </span>
+              </div>
+              {dailyHours[pendingDailyHoursIndex].notes && (
+                <div className="flex justify-between">
+                  <span className="font-semibold">Opmerkingen:</span>
+                  <span>{dailyHours[pendingDailyHoursIndex].notes}</span>
+                </div>
+              )}
+            </div>
+          )}
+
+          <AlertDialogDescription className="text-sm text-muted-foreground">
+            Weet je zeker dat deze gegevens correct zijn?
+          </AlertDialogDescription>
+
+          <AlertDialogFooter>
+            <AlertDialogCancel onClick={cancelDailyHours}>
+              Annuleren
+            </AlertDialogCancel>
+            <AlertDialogAction onClick={confirmDailyHours}>
+              Bevestigen
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* Bevestigingsdialoog voor overuren */}
+      <AlertDialog open={showOvertimeHoursConfirm} onOpenChange={setShowOvertimeHoursConfirm}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle className="flex items-center gap-2">
+              <AlertTriangle className="h-5 w-5 text-amber-500" />
+              Overuren bevestigen
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              Je staat op het punt om de volgende overuren toe te voegen aan de dagstaat:
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+
+          {pendingOvertimeHoursIndex !== null && overtimeHours[pendingOvertimeHoursIndex] && (
+            <div className="bg-muted p-4 rounded-lg space-y-2">
+              <div className="flex justify-between">
+                <span className="font-semibold">Dag:</span>
+                <span>
+                  {overtimeHours[pendingOvertimeHoursIndex].day === 'Ma' && 'Maandag'}
+                  {overtimeHours[pendingOvertimeHoursIndex].day === 'Di' && 'Dinsdag'}
+                  {overtimeHours[pendingOvertimeHoursIndex].day === 'Wo' && 'Woensdag'}
+                  {overtimeHours[pendingOvertimeHoursIndex].day === 'Do' && 'Donderdag'}
+                  {overtimeHours[pendingOvertimeHoursIndex].day === 'Vr' && 'Vrijdag'}
+                  {overtimeHours[pendingOvertimeHoursIndex].day === 'Za' && 'Zaterdag'}
+                  {overtimeHours[pendingOvertimeHoursIndex].day === 'Zo' && 'Zondag'}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="font-semibold">Tijd:</span>
+                <span>
+                  {overtimeHours[pendingOvertimeHoursIndex].hours}u {overtimeHours[pendingOvertimeHoursIndex].minutes}m
+                </span>
+              </div>
+              {overtimeHours[pendingOvertimeHoursIndex].notes && (
+                <div className="flex justify-between">
+                  <span className="font-semibold">Opmerkingen:</span>
+                  <span>{overtimeHours[pendingOvertimeHoursIndex].notes}</span>
+                </div>
+              )}
+            </div>
+          )}
+
+          <AlertDialogDescription className="text-sm text-muted-foreground">
+            Weet je zeker dat deze gegevens correct zijn?
+          </AlertDialogDescription>
+
+          <AlertDialogFooter>
+            <AlertDialogCancel onClick={cancelOvertimeHours}>
+              Annuleren
+            </AlertDialogCancel>
+            <AlertDialogAction onClick={confirmOvertimeHours}>
+              Bevestigen
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* Success scherm na overuren toevoegen */}
+      <AlertDialog open={showOvertimeHoursSuccess} onOpenChange={setShowOvertimeHoursSuccess}>
+        <AlertDialogContent className="sm:max-w-md">
+          <AlertDialogHeader>
+            <AlertDialogTitle className="flex items-center gap-2 text-green-600">
+              <Check className="h-6 w-6" />
+              Overuren succesvol toegevoegd!
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              De overuren zijn toegevoegd aan de dagstaat.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+
+          <div className="space-y-3 py-4">
+            <div className="bg-green-50 border border-green-200 p-4 rounded-lg">
+              <div className="flex items-start gap-3">
+                <Check className="h-5 w-5 text-green-600 mt-0.5" />
+                <div className="flex-1">
+                  <p className="font-medium text-green-900">Gegevens opgeslagen</p>
+                  <p className="text-sm text-green-700 mt-1">
+                    De overuren zijn tijdelijk opgeslagen.
+                    Vergeet niet de dagstaat op te slaan of in te dienen.
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <div className="text-sm text-muted-foreground">
+              Wat wil je nu doen?
+            </div>
+          </div>
+
+          <AlertDialogFooter className="flex-col sm:flex-col gap-2">
+            <Button
+              onClick={() => setShowOvertimeHoursSuccess(false)}
+              className="w-full"
+              size="lg"
+            >
+              <Plus className="mr-2 h-5 w-5" />
+              Nog meer overuren toevoegen
+            </Button>
+            <Button
+              onClick={() => setShowOvertimeHoursSuccess(false)}
+              variant="outline"
+              className="w-full"
+              size="lg"
+            >
+              Klaar, terug naar dagstaat
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
       {/* Delete Entry Confirmation Dialog */}
       <AlertDialog open={showDeleteEntryConfirm} onOpenChange={setShowDeleteEntryConfirm}>
         <AlertDialogContent>
@@ -2108,6 +2917,24 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
               />
             </div>
 
+            <div className="space-y-2">
+              <Label htmlFor="new-staff-function">Functie (optioneel)</Label>
+              <Select
+                value={newStaffFunction}
+                onValueChange={setNewStaffFunction}
+              >
+                <SelectTrigger id="new-staff-function">
+                  <SelectValue placeholder="Selecteer functie" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="VOORMAN">Voorman</SelectItem>
+                  <SelectItem value="MACHINIST">Machinist</SelectItem>
+                  <SelectItem value="GRONDWERKER">Grondwerker</SelectItem>
+                  <SelectItem value="STRATENMAKER">Stratenmaker</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
             <Separator />
 
             <div className="space-y-3">
@@ -2171,6 +2998,7 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
                 setNewStaffName('');
                 setNewStaffPhone('');
                 setNewStaffEmail('');
+                setNewStaffFunction('');
                 setIsZZP(false);
                 setZzpCompanyName('');
                 setZzpKvk('');

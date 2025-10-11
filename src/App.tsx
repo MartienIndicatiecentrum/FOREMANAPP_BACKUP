@@ -12,6 +12,8 @@ const Index = lazy(() => import("./pages/Index"));
 const Auth = lazy(() => import("./pages/Auth"));
 const Foreman = lazy(() => import("./pages/Foreman"));
 const Office = lazy(() => import("./pages/Office"));
+const EnvCheck = lazy(() => import("./pages/EnvCheck"));
+const AuthDebug = lazy(() => import("./pages/AuthDebug"));
 const NotFound = lazy(() => import("./pages/NotFound"));
 
 const queryClient = new QueryClient();
@@ -37,6 +39,8 @@ const App = () => (
               <Route path="/auth" element={<Auth />} />
               <Route path="/foreman" element={<Foreman />} />
               <Route path="/office" element={<Office />} />
+              <Route path="/env-check" element={<EnvCheck />} />
+              <Route path="/auth-debug" element={<AuthDebug />} />
               {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
               <Route path="*" element={<NotFound />} />
             </Routes>

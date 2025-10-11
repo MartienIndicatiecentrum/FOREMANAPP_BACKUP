@@ -44,6 +44,14 @@ const Foreman = () => {
     setActiveTab('history');
   };
 
+  const handleTabChange = (value: string) => {
+    setActiveTab(value);
+    // Reset editing ID when switching to "new" tab to ensure clean form
+    if (value === 'new') {
+      setEditingTimesheetId(null);
+    }
+  };
+
   return (
     <div className="min-h-screen bg-gradient-to-br from-background via-background to-primary/5">
       {/* Skip to main content link for keyboard navigation */}
@@ -80,14 +88,14 @@ const Foreman = () => {
                 <Calendar className="h-5 w-5 text-blue-600" aria-hidden="true" />
                 Dagstaten Beheer
               </div>
-              <span className="text-xs text-muted-foreground font-normal">v1.0.1</span>
+              <span className="text-xs text-red-600 font-bold bg-yellow-300 px-2 py-1">🔥 CODE UPDATED - v2.0.0 🔥</span>
             </CardTitle>
             <CardDescription>
               Registreer uren en materieel per locatie
             </CardDescription>
           </CardHeader>
           <CardContent className="pt-6">
-            <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
+            <Tabs value={activeTab} onValueChange={handleTabChange} className="w-full">
               <TabsList className="grid w-full grid-cols-2 bg-blue-50 border border-blue-300">
                 <TabsTrigger value="new" className="data-[state=active]:bg-blue-500 data-[state=active]:text-white">Nieuwe Dagstaat</TabsTrigger>
                 <TabsTrigger value="history" className="data-[state=active]:bg-blue-500 data-[state=active]:text-white">Overzicht</TabsTrigger>
@@ -101,7 +109,7 @@ const Foreman = () => {
               </TabsContent>
 
               <TabsContent value="history" className="mt-6">
-                <TimesheetList onEdit={handleEdit} />
+                <TimesheetList key={activeTab} onEdit={handleEdit} />
               </TabsContent>
             </Tabs>
           </CardContent>

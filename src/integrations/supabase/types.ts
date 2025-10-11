@@ -50,6 +50,101 @@ export type Database = {
         }
         Relationships: []
       }
+      foreman_locations: {
+        Row: {
+          address: string | null
+          created_at: string | null
+          foreman_id: string
+          id: string
+          name: string
+        }
+        Insert: {
+          address?: string | null
+          created_at?: string | null
+          foreman_id: string
+          id?: string
+          name: string
+        }
+        Update: {
+          address?: string | null
+          created_at?: string | null
+          foreman_id?: string
+          id?: string
+          name?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "foreman_locations_foreman_id_fkey"
+            columns: ["foreman_id"]
+            isOneToOne: false
+            referencedRelation: "staff"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "foreman_locations_foreman_id_fkey"
+            columns: ["foreman_id"]
+            isOneToOne: false
+            referencedRelation: "v_staff"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "foreman_locations_foreman_id_fkey"
+            columns: ["foreman_id"]
+            isOneToOne: false
+            referencedRelation: "v_timesheets"
+            referencedColumns: ["foreman_staff_id"]
+          },
+        ]
+      }
+      foreman_workers: {
+        Row: {
+          active: boolean | null
+          created_at: string | null
+          foreman_id: string
+          full_name: string
+          id: string
+          phone: string | null
+        }
+        Insert: {
+          active?: boolean | null
+          created_at?: string | null
+          foreman_id: string
+          full_name: string
+          id?: string
+          phone?: string | null
+        }
+        Update: {
+          active?: boolean | null
+          created_at?: string | null
+          foreman_id?: string
+          full_name?: string
+          id?: string
+          phone?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "foreman_workers_foreman_id_fkey"
+            columns: ["foreman_id"]
+            isOneToOne: false
+            referencedRelation: "staff"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "foreman_workers_foreman_id_fkey"
+            columns: ["foreman_id"]
+            isOneToOne: false
+            referencedRelation: "v_staff"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "foreman_workers_foreman_id_fkey"
+            columns: ["foreman_id"]
+            isOneToOne: false
+            referencedRelation: "v_timesheets"
+            referencedColumns: ["foreman_staff_id"]
+          },
+        ]
+      }
       functions: {
         Row: {
           code: Database["public"]["Enums"]["function_code"]
@@ -104,42 +199,55 @@ export type Database = {
         }
         Relationships: [
           {
-            foreignKeyName: "locations_project_id_fkey"
+            foreignKeyName: "fk_locations_project"
             columns: ["project_id"]
             isOneToOne: false
             referencedRelation: "projects"
             referencedColumns: ["id"]
           },
+          {
+            foreignKeyName: "fk_locations_project"
+            columns: ["project_id"]
+            isOneToOne: false
+            referencedRelation: "v_timesheets"
+            referencedColumns: ["project_id"]
+          },
         ]
       }
       machine_usage: {
         Row: {
+          confirmed: boolean | null
           created_at: string | null
           id: string
           machine_id: string
           notes: string | null
           qty_days: number | null
           qty_hours: number | null
+          timesheet_entry_id: string | null
           timesheet_id: string
           updated_at: string | null
         }
         Insert: {
+          confirmed?: boolean | null
           created_at?: string | null
           id?: string
           machine_id: string
           notes?: string | null
           qty_days?: number | null
           qty_hours?: number | null
+          timesheet_entry_id?: string | null
           timesheet_id: string
           updated_at?: string | null
         }
         Update: {
+          confirmed?: boolean | null
           created_at?: string | null
           id?: string
           machine_id?: string
           notes?: string | null
           qty_days?: number | null
           qty_hours?: number | null
+          timesheet_entry_id?: string | null
           timesheet_id?: string
           updated_at?: string | null
         }
@@ -152,10 +260,38 @@ export type Database = {
             referencedColumns: ["id"]
           },
           {
+            foreignKeyName: "machine_usage_machine_id_fkey"
+            columns: ["machine_id"]
+            isOneToOne: false
+            referencedRelation: "v_machines"
+            referencedColumns: ["id"]
+          },
+          {
             foreignKeyName: "machine_usage_timesheet_id_fkey"
             columns: ["timesheet_id"]
             isOneToOne: false
             referencedRelation: "timesheets"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "machine_usage_timesheet_id_fkey"
+            columns: ["timesheet_id"]
+            isOneToOne: false
+            referencedRelation: "v_timesheets"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "mu_timesheet_fk"
+            columns: ["timesheet_id"]
+            isOneToOne: false
+            referencedRelation: "timesheets"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "mu_timesheet_fk"
+            columns: ["timesheet_id"]
+            isOneToOne: false
+            referencedRelation: "v_timesheets"
             referencedColumns: ["id"]
           },
         ]
@@ -192,6 +328,69 @@ export type Database = {
           updated_at?: string | null
         }
         Relationships: []
+      }
+      overtime_hours: {
+        Row: {
+          confirmed: boolean | null
+          created_at: string | null
+          day: string | null
+          hours: number | null
+          id: string
+          minutes: number | null
+          notes: string | null
+          overtime_type: string
+          qty_days: number | null
+          qty_hours: number | null
+          timesheet_entry_id: string | null
+          timesheet_id: string
+          updated_at: string | null
+        }
+        Insert: {
+          confirmed?: boolean | null
+          created_at?: string | null
+          day?: string | null
+          hours?: number | null
+          id?: string
+          minutes?: number | null
+          notes?: string | null
+          overtime_type: string
+          qty_days?: number | null
+          qty_hours?: number | null
+          timesheet_entry_id?: string | null
+          timesheet_id: string
+          updated_at?: string | null
+        }
+        Update: {
+          confirmed?: boolean | null
+          created_at?: string | null
+          day?: string | null
+          hours?: number | null
+          id?: string
+          minutes?: number | null
+          notes?: string | null
+          overtime_type?: string
+          qty_days?: number | null
+          qty_hours?: number | null
+          timesheet_entry_id?: string | null
+          timesheet_id?: string
+          updated_at?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "overtime_hours_timesheet_id_fkey"
+            columns: ["timesheet_id"]
+            isOneToOne: false
+            referencedRelation: "timesheets"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "overtime_hours_timesheet_id_fkey"
+            columns: ["timesheet_id"]
+            isOneToOne: false
+            referencedRelation: "v_timesheets"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       profiles: {
         Row: {
@@ -253,11 +452,18 @@ export type Database = {
         }
         Relationships: [
           {
-            foreignKeyName: "projects_client_id_fkey"
+            foreignKeyName: "fk_projects_client"
             columns: ["client_id"]
             isOneToOne: false
             referencedRelation: "clients"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "fk_projects_client"
+            columns: ["client_id"]
+            isOneToOne: false
+            referencedRelation: "v_timesheets"
+            referencedColumns: ["client_id"]
           },
         ]
       }
@@ -306,17 +512,31 @@ export type Database = {
         }
         Relationships: [
           {
-            foreignKeyName: "rate_cards_function_id_fkey"
+            foreignKeyName: "fk_rate_cards_function"
             columns: ["function_id"]
             isOneToOne: false
             referencedRelation: "functions"
             referencedColumns: ["id"]
           },
           {
-            foreignKeyName: "rate_cards_machine_id_fkey"
+            foreignKeyName: "fk_rate_cards_function"
+            columns: ["function_id"]
+            isOneToOne: false
+            referencedRelation: "v_functions"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "fk_rate_cards_machine"
             columns: ["machine_id"]
             isOneToOne: false
             referencedRelation: "machines"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "fk_rate_cards_machine"
+            columns: ["machine_id"]
+            isOneToOne: false
+            referencedRelation: "v_machines"
             referencedColumns: ["id"]
           },
         ]
@@ -326,43 +546,52 @@ export type Database = {
           active: boolean | null
           created_at: string | null
           email: string | null
+          employee_number: string | null
           external: boolean | null
           full_name: string
-          iban: string | null
+          functie: string | null
           id: string
-          kvk: string | null
           phone: string | null
           updated_at: string | null
           user_id: string | null
-          vendor_name: string | null
+          zzp: string | null
+          zzp_btw: string | null
+          zzp_company_name: string | null
+          zzp_kvk: string | null
         }
         Insert: {
           active?: boolean | null
           created_at?: string | null
           email?: string | null
+          employee_number?: string | null
           external?: boolean | null
           full_name: string
-          iban?: string | null
+          functie?: string | null
           id?: string
-          kvk?: string | null
           phone?: string | null
           updated_at?: string | null
           user_id?: string | null
-          vendor_name?: string | null
+          zzp?: string | null
+          zzp_btw?: string | null
+          zzp_company_name?: string | null
+          zzp_kvk?: string | null
         }
         Update: {
           active?: boolean | null
           created_at?: string | null
           email?: string | null
+          employee_number?: string | null
           external?: boolean | null
           full_name?: string
-          iban?: string | null
+          functie?: string | null
           id?: string
-          kvk?: string | null
           phone?: string | null
           updated_at?: string | null
           user_id?: string | null
-          vendor_name?: string | null
+          zzp?: string | null
+          zzp_btw?: string | null
+          zzp_company_name?: string | null
+          zzp_kvk?: string | null
         }
         Relationships: []
       }
@@ -371,9 +600,12 @@ export type Database = {
           break_minutes: number | null
           created_at: string | null
           function_id: string
-          hours_decimal: number
+          hours_decimal: number | null
           id: string
           notes: string | null
+          overtime_day: Database["public"]["Enums"]["day_of_week"] | null
+          overtime_enabled: boolean | null
+          overtime_hours: number | null
           staff_id: string
           timesheet_id: string
           updated_at: string | null
@@ -382,9 +614,12 @@ export type Database = {
           break_minutes?: number | null
           created_at?: string | null
           function_id: string
-          hours_decimal: number
+          hours_decimal?: number | null
           id?: string
           notes?: string | null
+          overtime_day?: Database["public"]["Enums"]["day_of_week"] | null
+          overtime_enabled?: boolean | null
+          overtime_hours?: number | null
           staff_id: string
           timesheet_id: string
           updated_at?: string | null
@@ -393,19 +628,43 @@ export type Database = {
           break_minutes?: number | null
           created_at?: string | null
           function_id?: string
-          hours_decimal?: number
+          hours_decimal?: number | null
           id?: string
           notes?: string | null
+          overtime_day?: Database["public"]["Enums"]["day_of_week"] | null
+          overtime_enabled?: boolean | null
+          overtime_hours?: number | null
           staff_id?: string
           timesheet_id?: string
           updated_at?: string | null
         }
         Relationships: [
           {
+            foreignKeyName: "te_timesheet_fk"
+            columns: ["timesheet_id"]
+            isOneToOne: false
+            referencedRelation: "timesheets"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "te_timesheet_fk"
+            columns: ["timesheet_id"]
+            isOneToOne: false
+            referencedRelation: "v_timesheets"
+            referencedColumns: ["id"]
+          },
+          {
             foreignKeyName: "timesheet_entries_function_id_fkey"
             columns: ["function_id"]
             isOneToOne: false
             referencedRelation: "functions"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "timesheet_entries_function_id_fkey"
+            columns: ["function_id"]
+            isOneToOne: false
+            referencedRelation: "v_functions"
             referencedColumns: ["id"]
           },
           {
@@ -416,10 +675,31 @@ export type Database = {
             referencedColumns: ["id"]
           },
           {
+            foreignKeyName: "timesheet_entries_staff_id_fkey"
+            columns: ["staff_id"]
+            isOneToOne: false
+            referencedRelation: "v_staff"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "timesheet_entries_staff_id_fkey"
+            columns: ["staff_id"]
+            isOneToOne: false
+            referencedRelation: "v_timesheets"
+            referencedColumns: ["foreman_staff_id"]
+          },
+          {
             foreignKeyName: "timesheet_entries_timesheet_id_fkey"
             columns: ["timesheet_id"]
             isOneToOne: false
             referencedRelation: "timesheets"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "timesheet_entries_timesheet_id_fkey"
+            columns: ["timesheet_id"]
+            isOneToOne: false
+            referencedRelation: "v_timesheets"
             referencedColumns: ["id"]
           },
         ]
@@ -460,11 +740,60 @@ export type Database = {
         }
         Relationships: [
           {
+            foreignKeyName: "timesheets_foreman_fk"
+            columns: ["foreman_id"]
+            isOneToOne: false
+            referencedRelation: "staff"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "timesheets_foreman_fk"
+            columns: ["foreman_id"]
+            isOneToOne: false
+            referencedRelation: "v_staff"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "timesheets_foreman_fk"
+            columns: ["foreman_id"]
+            isOneToOne: false
+            referencedRelation: "v_timesheets"
+            referencedColumns: ["foreman_staff_id"]
+          },
+          {
+            foreignKeyName: "timesheets_foreman_id_fkey"
+            columns: ["foreman_id"]
+            isOneToOne: false
+            referencedRelation: "staff"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "timesheets_foreman_id_fkey"
+            columns: ["foreman_id"]
+            isOneToOne: false
+            referencedRelation: "v_staff"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "timesheets_foreman_id_fkey"
+            columns: ["foreman_id"]
+            isOneToOne: false
+            referencedRelation: "v_timesheets"
+            referencedColumns: ["foreman_staff_id"]
+          },
+          {
             foreignKeyName: "timesheets_location_id_fkey"
             columns: ["location_id"]
             isOneToOne: false
             referencedRelation: "locations"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "timesheets_location_id_fkey"
+            columns: ["location_id"]
+            isOneToOne: false
+            referencedRelation: "v_timesheets"
+            referencedColumns: ["location_id"]
           },
         ]
       }
@@ -489,11 +818,147 @@ export type Database = {
         }
         Relationships: []
       }
+      Voorman: {
+        Row: {
+          created_at: string
+          Email: string | null
+          id: number
+          Naam: string | null
+          Wachtwoord: string | null
+        }
+        Insert: {
+          created_at?: string
+          Email?: string | null
+          id?: number
+          Naam?: string | null
+          Wachtwoord?: string | null
+        }
+        Update: {
+          created_at?: string
+          Email?: string | null
+          id?: number
+          Naam?: string | null
+          Wachtwoord?: string | null
+        }
+        Relationships: []
+      }
     }
     Views: {
-      [_ in never]: never
+      me: {
+        Row: {
+          email: string | null
+          full_name: string | null
+          id: string | null
+          phone: string | null
+          roles: Database["public"]["Enums"]["app_role"][] | null
+        }
+        Insert: {
+          email?: string | null
+          full_name?: string | null
+          id?: string | null
+          phone?: string | null
+          roles?: never
+        }
+        Update: {
+          email?: string | null
+          full_name?: string | null
+          id?: string | null
+          phone?: string | null
+          roles?: never
+        }
+        Relationships: []
+      }
+      v_functions: {
+        Row: {
+          code: Database["public"]["Enums"]["function_code"] | null
+          id: string | null
+          label: string | null
+        }
+        Insert: {
+          code?: Database["public"]["Enums"]["function_code"] | null
+          id?: string | null
+          label?: string | null
+        }
+        Update: {
+          code?: Database["public"]["Enums"]["function_code"] | null
+          id?: string | null
+          label?: string | null
+        }
+        Relationships: []
+      }
+      v_machines: {
+        Row: {
+          active: boolean | null
+          id: string | null
+          name: string | null
+          unit: Database["public"]["Enums"]["machine_unit"] | null
+        }
+        Insert: {
+          active?: boolean | null
+          id?: string | null
+          name?: string | null
+          unit?: Database["public"]["Enums"]["machine_unit"] | null
+        }
+        Update: {
+          active?: boolean | null
+          id?: string | null
+          name?: string | null
+          unit?: Database["public"]["Enums"]["machine_unit"] | null
+        }
+        Relationships: []
+      }
+      v_staff: {
+        Row: {
+          active: boolean | null
+          email: string | null
+          full_name: string | null
+          id: string | null
+          phone: string | null
+          zzp: string | null
+        }
+        Insert: {
+          active?: boolean | null
+          email?: string | null
+          full_name?: string | null
+          id?: string | null
+          phone?: string | null
+          zzp?: string | null
+        }
+        Update: {
+          active?: boolean | null
+          email?: string | null
+          full_name?: string | null
+          id?: string | null
+          phone?: string | null
+          zzp?: string | null
+        }
+        Relationships: []
+      }
+      v_timesheets: {
+        Row: {
+          client_id: string | null
+          client_name: string | null
+          created_at: string | null
+          date: string | null
+          foreman_name: string | null
+          foreman_staff_id: string | null
+          id: string | null
+          location_id: string | null
+          location_name: string | null
+          notes: string | null
+          project_id: string | null
+          project_name: string | null
+          status: Database["public"]["Enums"]["timesheet_status"] | null
+          updated_at: string | null
+        }
+        Relationships: []
+      }
     }
     Functions: {
+      get_my_staff_id: {
+        Args: Record<PropertyKey, never>
+        Returns: string
+      }
       get_user_roles: {
         Args: { _user_id: string }
         Returns: Database["public"]["Enums"]["app_role"][]
@@ -505,9 +970,46 @@ export type Database = {
         }
         Returns: boolean
       }
+      is_admin_or_office: {
+        Args: { uid: string }
+        Returns: boolean
+      }
+      link_staff_to_user: {
+        Args: { auth_user_email: string; staff_email: string }
+        Returns: {
+          message: string
+          staff_id: string
+          success: boolean
+          user_id: string
+        }[]
+      }
+      lock_timesheet: {
+        Args: { _locked: boolean; _timesheet_id: string }
+        Returns: {
+          id: string
+          status: Database["public"]["Enums"]["timesheet_status"]
+          updated_at: string
+        }[]
+      }
+      submit_timesheet: {
+        Args: { _timesheet_id: string }
+        Returns: {
+          id: string
+          status: Database["public"]["Enums"]["timesheet_status"]
+          updated_at: string
+        }[]
+      }
     }
     Enums: {
       app_role: "ADMIN" | "OFFICE" | "FOREMAN" | "CLIENT"
+      day_of_week:
+        | "MONDAY"
+        | "TUESDAY"
+        | "WEDNESDAY"
+        | "THURSDAY"
+        | "FRIDAY"
+        | "SATURDAY"
+        | "SUNDAY"
       function_code: "VOORMAN" | "MACHINIST" | "GRONDWERKER" | "STRATENMAKER"
       machine_unit: "HOUR" | "DAY"
       rate_scope: "GLOBAL" | "CLIENT" | "PROJECT"
@@ -640,6 +1142,15 @@ export const Constants = {
   public: {
     Enums: {
       app_role: ["ADMIN", "OFFICE", "FOREMAN", "CLIENT"],
+      day_of_week: [
+        "MONDAY",
+        "TUESDAY",
+        "WEDNESDAY",
+        "THURSDAY",
+        "FRIDAY",
+        "SATURDAY",
+        "SUNDAY",
+      ],
       function_code: ["VOORMAN", "MACHINIST", "GRONDWERKER", "STRATENMAKER"],
       machine_unit: ["HOUR", "DAY"],
       rate_scope: ["GLOBAL", "CLIENT", "PROJECT"],

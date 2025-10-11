@@ -97,6 +97,10 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
 
   const signUp = async (email: string, password: string, fullName: string) => {
     try {
+      console.log('SignUp attempt - Email:', email);
+      console.log('Supabase URL:', import.meta.env.VITE_SUPABASE_URL);
+      console.log('Supabase Key exists:', !!import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY);
+
       const redirectUrl = `${window.location.origin}/`;
 
       const { data, error } = await supabase.auth.signUp({
@@ -110,7 +114,10 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         },
       });
 
+      console.log('SignUp response - Data:', data, 'Error:', error);
+
       if (error) {
+        console.error('SignUp error details:', error);
         toast({
           title: 'Registratie mislukt',
           description: error.message,
@@ -137,9 +144,13 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
 
       return { error };
     } catch (error: any) {
+      console.error('SignUp catch block error:', error);
+      console.error('Error name:', error.name);
+      console.error('Error message:', error.message);
+      console.error('Error stack:', error.stack);
       toast({
         title: 'Registratie mislukt',
-        description: error.message,
+        description: error.message || 'Network error - check console',
         variant: 'destructive',
       });
       return { error };
