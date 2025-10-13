@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Cache & LocalStorage Cleaner</title>
+  <style>
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      max-width: 600px;
+      margin: 50px auto;
+      padding: 20px;
+      background: #f5f5f5;
+    }
+    .container {
+      background: white;
+      padding: 30px;
+      border-radius: 8px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+    }
+    h1 {
+      color: #2563eb;
+      margin-bottom: 20px;
+    }
+    button {
+      background: #2563eb;
+      color: white;
+      border: none;
+      padding: 12px 24px;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 16px;
+      margin: 10px 5px;
+    }
+    button:hover {
+      background: #1d4ed8;
+    }
+    .success {
+      background: #10b981;
+      padding: 12px;
+      border-radius: 6px;
+      color: white;
+      margin: 20px 0;
+      display: none;
+    }
+    .info {
+      background: #f3f4f6;
+      padding: 15px;
+      border-radius: 6px;
+      margin: 20px 0;
+      border-left: 4px solid #2563eb;
+    }
+    code {
+      background: #1f2937;
+      color: #10b981;
+      padding: 2px 6px;
+      border-radius: 3px;
+      font-family: 'Courier New', monospace;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>🧹 Cache & Storage Cleaner</h1>
+
+    <div class="info">
+      <p><strong>Deze tool helpt bij het oplossen van de machine_usage error door:</strong></p>
+      <ul>
+        <li>LocalStorage te clearen</li>
+        <li>SessionStorage te clearen</li>
+        <li>Browser cache te verversen</li>
+      </ul>
+    </div>
+
+    <button onclick="clearAll()">🗑️ Clear Alles & Refresh</button>
+    <button onclick="clearLocalStorage()">📦 Clear LocalStorage</button>
+    <button onclick="clearSessionStorage()">🔄 Clear SessionStorage</button>
+
+    <div id="success" class="success"></div>
+
+    <div class="info" style="margin-top: 30px;">
+      <h3>📋 Handmatige Stappen:</h3>
+      <ol>
+        <li>Druk op <code>Ctrl + Shift + Del</code> om browser cache te clearen</li>
+        <li>Of druk op <code>Ctrl + Shift + R</code> voor hard refresh</li>
+        <li>Open Developer Tools (F12) en ga naar Application tab</li>
+        <li>Clear alle storage onder "Local Storage"</li>
+      </ol>
+    </div>
+
+    <div class="info">
+      <h3>🔍 Status Check:</h3>
+      <p>LocalStorage items: <strong id="localStorageCount">-</strong></p>
+      <p>SessionStorage items: <strong id="sessionStorageCount">-</strong></p>
+      <div id="storageKeys"></div>
+    </div>
+  </div>
+
+  <script>
+    function updateStatus() {
+      document.getElementById('localStorageCount').textContent = localStorage.length;
+      document.getElementById('sessionStorageCount').textContent = sessionStorage.length;
+
+      if (localStorage.length > 0) {
+        let keys = '<p style="margin-top: 10px;"><strong>LocalStorage keys:</strong></p><ul>';
+        for (let i = 0; i < localStorage.length; i++) {
+          const key = localStorage.key(i);
+          keys += `<li><code>${key}</code></li>`;
+        }
+        keys += '</ul>';
+        document.getElementById('storageKeys').innerHTML = keys;
+      } else {
+        document.getElementById('storageKeys').innerHTML = '<p style="color: #10b981;">✅ LocalStorage is leeg</p>';
+      }
+    }
+
+    function showSuccess(message) {
+      const successDiv = document.getElementById('success');
+      successDiv.textContent = message;
+      successDiv.style.display = 'block';
+      setTimeout(() => {
+        successDiv.style.display = 'none';
+      }, 3000);
+    }
+
+    function clearLocalStorage() {
+      localStorage.clear();
+      showSuccess('✅ LocalStorage gecleared!');
+      updateStatus();
+    }
+
+    function clearSessionStorage() {
+      sessionStorage.clear();
+      showSuccess('✅ SessionStorage gecleared!');
+      updateStatus();
+    }
+
+    function clearAll() {
+      localStorage.clear();
+      sessionStorage.clear();
+      showSuccess('✅ Alles gecleared! Pagina wordt vernieuwd...');
+      setTimeout(() => {
+        window.location.href = '/';
+      }, 1500);
+    }
+
+    // Update status on load
+    updateStatus();
+  </script>
+</body>
+</html>

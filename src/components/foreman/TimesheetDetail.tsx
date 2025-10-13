@@ -6,6 +6,8 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Textarea } from '@/components/ui/textarea';
+import { Checkbox } from '@/components/ui/checkbox';
 import {
   Loader2,
   Calendar,
@@ -15,11 +17,16 @@ import {
   Edit,
   Trash2,
   Send,
+  Save,
   ArrowLeft,
   Clock,
   FileText,
   Shield,
-  Unlock
+  Unlock,
+  Download,
+  Mail,
+  Eye,
+  X
 } from 'lucide-react';
 import { format } from 'date-fns';
 import { nl } from 'date-fns/locale';
@@ -34,7 +41,14 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Separator } from '@/components/ui/separator';
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from '@/components/ui/tooltip';
 
 interface TimesheetDetailProps {
   timesheetId: string;
@@ -56,9 +70,38 @@ const TimesheetDetail = ({ timesheetId, onBack, onEdit }: TimesheetDetailProps) 
   const [twoFactorCode, setTwoFactorCode] = useState('');
   const [generated2FACode, setGenerated2FACode] = useState('');
 
+  // Email dialog
+  const [emailDialogOpen, setEmailDialogOpen] = useState(false);
+  const [emailAddress, setEmailAddress] = useState('');
+  const [sendingEmail, setSendingEmail] = useState(false);
+
+  // Saved emails
+  const [savedEmails, setSavedEmails] = useState<{ id: string; email: string; label?: string }[]>([]);
+  const [saveEmailsChecked, setSaveEmailsChecked] = useState(false);
+  const [showEmailSuggestions, setShowEmailSuggestions] = useState(false);
+
+  // PDF Preview dialog
+  const [pdfPreviewOpen, setPdfPreviewOpen] = useState(false);
+
   useEffect(() => {
     fetchTimesheet();
+    fetchSavedEmails();
   }, [timesheetId]);
+
+  const fetchSavedEmails = async () => {
+    try {
+      const { data, error } = await supabase
+        .from('saved_emails')
+        .select('id, email, label')
+        .order('usage_count', { ascending: false });
+
+      if (error) throw error;
+      if (data) setSavedEmails(data as any);
+    } catch (error: any) {
+      console.error('Error fetching saved emails:', error);
+      // Don't show error to user, just log it
+    }
+  };
 
   const fetchTimesheet = async () => {
     setLoading(true);
@@ -128,7 +171,7 @@ const TimesheetDetail = ({ timesheetId, onBack, onEdit }: TimesheetDetailProps) 
       case 'DRAFT':
         return <Badge variant="secondary">Concept</Badge>;
       case 'SUBMITTED':
-        return <Badge className="bg-success text-success-foreground">Ingediend</Badge>;
+        return <Badge className="bg-success text-success-foreground">Opgeslagen</Badge>;
       case 'LOCKED':
         return <Badge variant="outline">Vergrendeld</Badge>;
       default:
@@ -301,7 +344,7 @@ const TimesheetDetail = ({ timesheetId, onBack, onEdit }: TimesheetDetailProps) 
       if (machineError) throw machineError;
 
       // Delete timesheet
-      const { error: timesheetError } = await supabase
+      const { error: timesheetError} = await supabase
         .from('timesheets')
         .delete()
         .eq('id', timesheetId);
@@ -337,8 +380,8 @@ const TimesheetDetail = ({ timesheetId, onBack, onEdit }: TimesheetDetailProps) 
       if (error) throw error;
 
       toast({
-        title: 'Dagstaat ingediend',
-        description: 'De dagstaat is succesvol ingediend',
+        title: 'Dagstaat opgeslagen',
+        description: 'De dagstaat is succesvol opgeslagen',
       });
 
       fetchTimesheet();
@@ -393,6 +436,189 @@ const TimesheetDetail = ({ timesheetId, onBack, onEdit }: TimesheetDetailProps) 
     setActionType(null);
   };
 
+  const handleDownloadPDF = () => {
+    // Generate filename from date
+    const dateStr = format(new Date(timesheet.date), 'yyyy-MM-dd');
+    const pdfUrl = `/dagstaat_${dateStr}.pdf`;
+
+    // Create temporary link and trigger download
+    const link = document.createElement('a');
+    link.href = pdfUrl;
+    link.download = `dagstaat_${dateStr}.pdf`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+
+    toast({
+      title: 'PDF downloaden',
+      description: 'De dagstaat wordt gedownload als PDF',
+    });
+  };
+
+  const handleEmailPDF = async () => {
+    if (!emailAddress) {
+      toast({
+        title: 'Email adres vereist',
+        description: 'Voer minimaal één geldig email adres in',
+        variant: 'destructive',
+      });
+      return;
+    }
+
+    // Parse email addresses (comma, semicolon, or newline separated)
+    const emailList = emailAddress
+      .split(/[,;\n]/)
+      .map(email => email.trim())
+      .filter(email => email.length > 0);
+
+    // Validate email addresses
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    const invalidEmails = emailList.filter(email => !emailRegex.test(email));
+
+    if (invalidEmails.length > 0) {
+      toast({
+        title: 'Ongeldige email adressen',
+        description: `De volgende adressen zijn ongeldig: ${invalidEmails.join(', ')}`,
+        variant: 'destructive',
+      });
+      return;
+    }
+
+    if (emailList.length === 0) {
+      toast({
+        title: 'Geen email adressen',
+        description: 'Voer minimaal één geldig email adres in',
+        variant: 'destructive',
+      });
+      return;
+    }
+
+    setSendingEmail(true);
+
+    try {
+      // Read PDF file and convert to base64
+      const dateStr = format(new Date(timesheet.date), 'yyyy-MM-dd');
+      const pdfUrl = `/dagstaat_${dateStr}.pdf`;
+
+      const response = await fetch(pdfUrl);
+      const blob = await response.blob();
+      const reader = new FileReader();
+
+      const pdfBase64 = await new Promise<string>((resolve, reject) => {
+        reader.onloadend = () => {
+          const base64String = reader.result as string;
+          resolve(base64String.split(',')[1]); // Remove data:application/pdf;base64, prefix
+        };
+        reader.onerror = reject;
+        reader.readAsDataURL(blob);
+      });
+
+      // Prepare timesheet data
+      const timesheetData = {
+        date: format(new Date(timesheet.date), 'EEEE d MMMM yyyy', { locale: nl }),
+        client: timesheet.location.project.client.name,
+        project: timesheet.location.project.name,
+        location: timesheet.location.name,
+        status: timesheet.status === 'SUBMITTED' ? 'Opgeslagen' : timesheet.status === 'LOCKED' ? 'Vergrendeld' : 'Concept',
+        notes: timesheet.notes || '',
+        workers: timesheet.timesheet_entries.map((entry: any) => ({
+          name: entry.staff.full_name,
+          function: entry.function.label,
+          hours: entry.hours_decimal,
+          break: entry.break_minutes,
+          overtime: entry.overtime_enabled ? `${entry.overtime_day}: ${entry.overtime_hours} uur` : null,
+          notes: entry.notes || '',
+        })),
+        equipment: timesheet.machine_usage
+          .filter((usage: any) => !usage.timesheet_entry_id)
+          .map((usage: any) => ({
+            name: usage.machine.name,
+            hours: usage.qty_hours,
+            days: usage.qty_days,
+          })),
+      };
+
+      // Call Supabase Edge Function with multiple recipients
+      const { data, error } = await supabase.functions.invoke('send-timesheet-email', {
+        body: {
+          to: emailList, // Send as array for batch email
+          timesheetData,
+          pdfBase64,
+        },
+      });
+
+      if (error) throw error;
+
+      const recipientText = emailList.length === 1
+        ? emailList[0]
+        : `${emailList.length} ontvangers (${emailList.join(', ')})`;
+
+      toast({
+        title: 'Email verstuurd',
+        description: `De dagstaat is succesvol verstuurd naar ${recipientText}`,
+      });
+
+      // Save emails if checkbox is checked
+      if (saveEmailsChecked) {
+        for (const email of emailList) {
+          await saveEmail(email);
+        }
+      }
+
+      setEmailDialogOpen(false);
+      setEmailAddress('');
+      setSaveEmailsChecked(false);
+    } catch (error: any) {
+      console.error('Error sending email:', error);
+      toast({
+        title: 'Fout bij versturen',
+        description: error.message || 'Er is een fout opgetreden bij het versturen van de email',
+        variant: 'destructive',
+      });
+    } finally {
+      setSendingEmail(false);
+    }
+  };
+
+  const saveEmail = async (email: string) => {
+    try {
+      const { user } = await supabase.auth.getUser();
+      if (!user || !user.data.user) return;
+
+      // Check if email already exists
+      const { data: existing } = await supabase
+        .from('saved_emails')
+        .select('id, usage_count')
+        .eq('email', email)
+        .single();
+
+      if (existing) {
+        // Update usage count
+        await supabase
+          .from('saved_emails')
+          .update({ usage_count: (existing.usage_count || 0) + 1 })
+          .eq('id', existing.id);
+      } else {
+        // Insert new email
+        const { data: newEmail } = await supabase
+          .from('saved_emails')
+          .insert({
+            email,
+            user_id: user.data.user.id,
+          })
+          .select()
+          .single();
+
+        if (newEmail) {
+          setSavedEmails([...savedEmails, newEmail as any]);
+        }
+      }
+    } catch (error: any) {
+      console.error('Error saving email:', error);
+      // Don't show error toast, just log it
+    }
+  };
+
   if (loading) {
     return (
       <div className="flex items-center justify-center py-12">
@@ -434,6 +660,30 @@ const TimesheetDetail = ({ timesheetId, onBack, onEdit }: TimesheetDetailProps) 
           </Button>
 
           <div className="flex gap-2">
+            <Button
+              variant="outline"
+              onClick={() => setPdfPreviewOpen(true)}
+              className="gap-2"
+            >
+              <Eye className="h-4 w-4" />
+              Bekijk PDF
+            </Button>
+            <Button
+              variant="outline"
+              onClick={handleDownloadPDF}
+              className="gap-2"
+            >
+              <Download className="h-4 w-4" />
+              Download PDF
+            </Button>
+            <Button
+              variant="outline"
+              onClick={() => setEmailDialogOpen(true)}
+              className="gap-2"
+            >
+              <Mail className="h-4 w-4" />
+              Email PDF
+            </Button>
             {timesheet.status === 'DRAFT' && (
               <>
                 {onEdit && (
@@ -451,8 +701,8 @@ const TimesheetDetail = ({ timesheetId, onBack, onEdit }: TimesheetDetailProps) 
                   onClick={() => handleAction('submit')}
                   className="gap-2"
                 >
-                  <Send className="h-4 w-4" />
-                  Indienen
+                  <Save className="h-4 w-4" />
+                  Opslaan
                 </Button>
                 <Button
                   variant="outline"
@@ -465,14 +715,23 @@ const TimesheetDetail = ({ timesheetId, onBack, onEdit }: TimesheetDetailProps) 
               </>
             )}
             {(timesheet.status === 'SUBMITTED' || timesheet.status === 'LOCKED') && (
-              <Button
-                variant="outline"
-                onClick={() => handleAction('unlock')}
-                className="gap-2"
-              >
-                <Unlock className="h-4 w-4" />
-                Ontgrendelen
-              </Button>
+              <TooltipProvider>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      variant="outline"
+                      onClick={() => handleAction('unlock')}
+                      className="gap-2"
+                    >
+                      <Unlock className="h-4 w-4" />
+                      Ontgrendelen
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent>
+                    <p>Door ontgrendeling kan de urenstaat aangepast worden en/of verwijderd</p>
+                  </TooltipContent>
+                </Tooltip>
+              </TooltipProvider>
             )}
           </div>
         </div>
@@ -499,7 +758,7 @@ const TimesheetDetail = ({ timesheetId, onBack, onEdit }: TimesheetDetailProps) 
               {timesheet.submitted_at && (
                 <div className="flex items-center gap-2 text-sm text-muted-foreground">
                   <Clock className="h-4 w-4" />
-                  Ingediend op: {format(new Date(timesheet.submitted_at), 'dd-MM-yyyy HH:mm', { locale: nl })}
+                  Opgeslagen op: {format(new Date(timesheet.submitted_at), 'dd-MM-yyyy HH:mm', { locale: nl })}
                 </div>
               )}
 
@@ -755,6 +1014,142 @@ const TimesheetDetail = ({ timesheetId, onBack, onEdit }: TimesheetDetailProps) 
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      {/* Email Dialog */}
+      <AlertDialog open={emailDialogOpen} onOpenChange={setEmailDialogOpen}>
+        <AlertDialogContent className="max-w-2xl">
+          <AlertDialogHeader>
+            <AlertDialogTitle className="flex items-center gap-2">
+              <Mail className="h-5 w-5 text-blue-500" />
+              Dagstaat per email versturen
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              Voer één of meerdere email adressen in (gescheiden door komma, puntkomma of nieuwe regel).
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <div className="space-y-4 py-4">
+            <div className="space-y-2">
+              <Label htmlFor="email-address">Email adres(sen)</Label>
+              <div className="relative">
+                <Textarea
+                  id="email-address"
+                  placeholder="naam@bedrijf.nl, admin@bedrijf.nl&#10;planning@bedrijf.nl"
+                  value={emailAddress}
+                  onChange={(e) => setEmailAddress(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && e.ctrlKey && emailAddress) {
+                      handleEmailPDF();
+                    }
+                  }}
+                  onFocus={() => setShowEmailSuggestions(true)}
+                  onBlur={() => setTimeout(() => setShowEmailSuggestions(false), 200)}
+                  autoFocus
+                  className="min-h-[100px] resize-y font-mono text-sm"
+                  rows={4}
+                />
+                {showEmailSuggestions && savedEmails.length > 0 && (
+                  <div className="absolute z-50 w-full mt-1 bg-white border border-gray-200 rounded-md shadow-lg max-h-48 overflow-y-auto">
+                    <div className="p-2 text-xs text-gray-500 border-b">Opgeslagen emails (klik om toe te voegen)</div>
+                    {savedEmails.map((saved) => (
+                      <button
+                        key={saved.id}
+                        type="button"
+                        className="w-full px-3 py-2 text-left hover:bg-blue-50 transition-colors"
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          const currentEmails = emailAddress.trim();
+                          const separator = currentEmails ? (currentEmails.endsWith(',') || currentEmails.endsWith(';') ? ' ' : ', ') : '';
+                          setEmailAddress(currentEmails + separator + saved.email);
+                          setShowEmailSuggestions(false);
+                        }}
+                      >
+                        <div className="font-medium text-sm">{saved.email}</div>
+                        {saved.label && <div className="text-xs text-gray-500">{saved.label}</div>}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+              <p className="text-xs text-muted-foreground">
+                💡 Tip: Gebruik Ctrl+Enter om te versturen
+              </p>
+              {emailAddress && (
+                <div className="flex items-center space-x-2 mt-2">
+                  <Checkbox
+                    id="save-emails"
+                    checked={saveEmailsChecked}
+                    onCheckedChange={(checked) => setSaveEmailsChecked(!!checked)}
+                  />
+                  <Label htmlFor="save-emails" className="text-sm cursor-pointer">
+                    Email adressen opslaan voor later gebruik
+                  </Label>
+                </div>
+              )}
+            </div>
+            <div className="bg-blue-50 border border-blue-200 p-3 rounded-lg">
+              <p className="text-xs text-blue-900">
+                <strong>Batch email:</strong> De dagstaat wordt als PDF bijlage verstuurd naar alle opgegeven adressen.
+                <br />
+                <strong>Van:</strong> ForemanApp Dagstaat &lt;dagstaat@xrsimulations.eu&gt;
+              </p>
+            </div>
+          </div>
+          <AlertDialogFooter>
+            <AlertDialogCancel onClick={() => {
+              setEmailDialogOpen(false);
+              setEmailAddress('');
+              setSaveEmailsChecked(false);
+            }}>
+              Annuleren
+            </AlertDialogCancel>
+            <AlertDialogAction
+              onClick={handleEmailPDF}
+              disabled={!emailAddress || sendingEmail}
+            >
+              {sendingEmail ? (
+                <>
+                  <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                  Versturen...
+                </>
+              ) : (
+                <>
+                  <Mail className="h-4 w-4 mr-2" />
+                  Versturen
+                </>
+              )}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* PDF Preview Dialog */}
+      <Dialog open={pdfPreviewOpen} onOpenChange={setPdfPreviewOpen}>
+        <DialogContent className="max-w-[98vw] w-[98vw] h-[98vh] p-0 gap-0 flex flex-col">
+          <DialogHeader className="px-4 py-3 border-b shrink-0">
+            <div className="flex items-center justify-between">
+              <DialogTitle className="flex items-center gap-2 text-base">
+                <Eye className="h-5 w-5 text-primary" />
+                {format(new Date(timesheet.date), 'EEEE d MMMM yyyy', { locale: nl })}
+              </DialogTitle>
+              <Button
+                variant="ghost"
+                size="icon"
+                onClick={() => setPdfPreviewOpen(false)}
+                className="h-8 w-8 hover:bg-muted"
+              >
+                <X className="h-4 w-4" />
+              </Button>
+            </div>
+          </DialogHeader>
+          <div className="flex-1 overflow-hidden">
+            <iframe
+              src={`/dagstaat_${format(new Date(timesheet.date), 'yyyy-MM-dd')}.pdf#toolbar=1&navpanes=0&scrollbar=1&view=FitH`}
+              className="w-full h-full"
+              title="PDF Preview"
+            />
+          </div>
+        </DialogContent>
+      </Dialog>
     </>
   );
 };

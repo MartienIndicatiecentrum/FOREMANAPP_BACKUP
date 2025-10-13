@@ -99,7 +99,7 @@ const generateUniqueId = () => {
 };
 
 const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null; onSuccess: () => void }) => {
-  const { user } = useAuth();
+  const { user, session } = useAuth();
   const { toast } = useToast();
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -122,9 +122,7 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
       showMachineSection: false
     }
   ]);
-  const [machineUsages, setMachineUsages] = useState<MachineUsage[]>([
-    { machine_id: '', qty_hours: 0, qty_days: 0, notes: '', confirmed: false }
-  ]);
+  const [machineUsages, setMachineUsages] = useState<MachineUsage[]>([]);
   const [dailyHours, setDailyHours] = useState<DailyHours[]>([]);
   const [overtimeHours, setOvertimeHours] = useState<OvertimeHours[]>([]);
 
@@ -182,6 +180,28 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
   const [savingNewStaff, setSavingNewStaff] = useState(false);
   const [debugInfo, setDebugInfo] = useState<string>('');
 
+  // New Location dialog state
+  const [showNewLocationDialog, setShowNewLocationDialog] = useState(false);
+  const [newLocationName, setNewLocationName] = useState('');
+  const [newLocationAddress, setNewLocationAddress] = useState('');
+  const [newLocationProjectId, setNewLocationProjectId] = useState('');
+  const [projects, setProjects] = useState<{ id: string; name: string; client: { name: string } }[]>([]);
+  const [savingNewLocation, setSavingNewLocation] = useState(false);
+
+  // New Project dialog state
+  const [showNewProjectDialog, setShowNewProjectDialog] = useState(false);
+  const [newProjectName, setNewProjectName] = useState('');
+  const [newProjectCode, setNewProjectCode] = useState('');
+  const [newProjectDescription, setNewProjectDescription] = useState('');
+  const [newProjectClientId, setNewProjectClientId] = useState('');
+  const [clients, setClients] = useState<{ id: string; name: string }[]>([]);
+  const [savingNewProject, setSavingNewProject] = useState(false);
+
+  // Saved emails state
+  const [savedEmails, setSavedEmails] = useState<{ id: string; email: string; label?: string }[]>([]);
+  const [saveEmailChecked, setSaveEmailChecked] = useState(false);
+  const [showEmailSuggestions, setShowEmailSuggestions] = useState(false);
+
   useEffect(() => {
     fetchData();
   }, []);
@@ -231,7 +251,11 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
             showOvertimeSection: false,
             showMachineSection: false
           }]);
-          setMachineUsages(parsedData.machineUsages || [{ machine_id: '', qty_hours: 0, qty_days: 0, notes: '', confirmed: false }]);
+          // Filter out any invalid machine usages from localStorage
+          const cleanedMachineUsages = (parsedData.machineUsages || []).filter((m: MachineUsage) =>
+            m.machine_id && m.machine_id.trim() !== '' && (m.qty_hours > 0 || m.qty_days > 0)
+          );
+          setMachineUsages(cleanedMachineUsages);
           setOvertimeHours(parsedData.overtimeHours || [{ overtime_type: '', qty_hours: 0, qty_days: 0, notes: '', confirmed: false }]);
 
           toast({
@@ -257,7 +281,7 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
             showOvertimeSection: false,
             showMachineSection: false
           }]);
-          setMachineUsages([{ machine_id: '', qty_hours: 0, qty_days: 0, notes: '', confirmed: false }]);
+          setMachineUsages([]);
           setDailyHours([]);
           setOvertimeHours([]);
         }
@@ -279,7 +303,7 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
           showOvertimeSection: false,
           showMachineSection: false
         }]);
-        setMachineUsages([{ machine_id: '', qty_hours: 0, qty_days: 0, notes: '', confirmed: false }]);
+        setMachineUsages([]);
         setDailyHours([]);
         setOvertimeHours([]);
       }
@@ -305,13 +329,13 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
     setLoading(true);
     let debugLog = '';
     try {
-      // Check authentication status
-      const { data: { session }, error: sessionError } = await supabase.auth.getSession();
-      debugLog += `🔐 Auth: ${!!session ? 'YES' : 'NO'} | User: ${session?.user?.email || 'None'}\n`;
+      // Use session from useAuth hook instead of querying directly
+      debugLog += `🔐 Auth: ${!!session ? 'YES' : 'NO'} | User: ${session?.user?.email || user?.email || 'None'}\n`;
       console.log('🔐 Auth Session:', {
         authenticated: !!session,
-        user: session?.user?.email,
-        error: sessionError
+        user: session?.user?.email || user?.email,
+        sessionFromHook: !!session,
+        userFromHook: !!user
       });
 
       // Direct query for active staff (RPC function deprecated)
@@ -337,10 +361,13 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
       });
 
       // Fetch other data
-      const [locationsRes, functionsRes, machinesRes] = await Promise.all([
+      const [locationsRes, functionsRes, machinesRes, projectsRes, clientsRes, savedEmailsRes] = await Promise.all([
         supabase.from('locations').select('id, name, project:projects(name, client:clients(name))').eq('active', true),
         supabase.from('functions').select('id, code, label'),
         supabase.from('machines').select('id, name, unit').eq('active', true),
+        supabase.from('projects').select('id, name, client:clients(name)').eq('active', true),
+        supabase.from('clients').select('id, name').eq('active', true),
+        supabase.from('v_saved_emails').select('id, email, label').order('usage_count', { ascending: false }),
       ]);
 
       console.log('📍 Locations Query Result:', {
@@ -418,6 +445,9 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
 
       if (functionsRes.data) setFunctions(functionsRes.data);
       if (machinesRes.data) setMachines(machinesRes.data);
+      if (projectsRes.data) setProjects(projectsRes.data as any);
+      if (clientsRes.data) setClients(clientsRes.data as any);
+      if (savedEmailsRes.data) setSavedEmails(savedEmailsRes.data as any);
 
       setDebugInfo(debugLog);
     } catch (error) {
@@ -467,6 +497,11 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
       // Voeg nieuwe medewerker toe aan de lijst
       setStaff([...staff, { id: data.id, full_name: data.full_name }]);
 
+      // Save email if checkbox is checked and email is provided
+      if (saveEmailChecked && newStaffEmail.trim()) {
+        await saveEmail(newStaffEmail.trim(), newStaffName.trim());
+      }
+
       // Reset formulier
       setNewStaffName('');
       setNewStaffPhone('');
@@ -476,6 +511,7 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
       setZzpCompanyName('');
       setZzpKvk('');
       setZzpBtw('');
+      setSaveEmailChecked(false);
       setShowNewStaffDialog(false);
 
       toast({
@@ -494,12 +530,192 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
     }
   };
 
+  const saveEmail = async (email: string, label?: string) => {
+    try {
+      const { user } = await supabase.auth.getUser();
+      if (!user) return;
+
+      // Check if email already exists
+      const { data: existing } = await supabase
+        .from('v_saved_emails')
+        .select('id, usage_count')
+        .eq('email', email)
+        .single();
+
+      if (existing) {
+        // Update usage count
+        await supabase
+          .from('v_saved_emails')
+          .update({ usage_count: (existing.usage_count || 0) + 1 })
+          .eq('id', existing.id);
+      } else {
+        // Insert new email
+        const { data: newEmail } = await supabase
+          .from('v_saved_emails')
+          .insert({
+            email,
+            label: label || null,
+            user_id: user.data.user?.id,
+          })
+          .select()
+          .single();
+
+        if (newEmail) {
+          setSavedEmails([...savedEmails, newEmail as any]);
+        }
+      }
+
+      toast({
+        title: 'Email opgeslagen',
+        description: `${email} is opgeslagen voor later gebruik`,
+      });
+    } catch (error: any) {
+      console.error('Error saving email:', error);
+      // Don't show error toast, just log it
+    }
+  };
+
+  const handleCreateNewLocation = async () => {
+    if (!newLocationName.trim()) {
+      toast({
+        title: 'Validatiefout',
+        description: 'Vul minimaal een locatienaam in',
+        variant: 'destructive',
+      });
+      return;
+    }
+
+    if (!newLocationProjectId) {
+      toast({
+        title: 'Validatiefout',
+        description: 'Selecteer een project voor deze locatie',
+        variant: 'destructive',
+      });
+      return;
+    }
+
+    setSavingNewLocation(true);
+    try {
+      const { data, error } = await supabase
+        .from('locations')
+        .insert({
+          name: newLocationName.trim(),
+          address: newLocationAddress.trim() || null,
+          project_id: newLocationProjectId,
+          active: true,
+        })
+        .select('id, name, project:projects(name, client:clients(name))')
+        .single();
+
+      if (error) throw error;
+
+      // Voeg nieuwe locatie toe aan de lijst
+      setLocations([...locations, data as any]);
+
+      // Stel de nieuwe locatie in als geselecteerde locatie
+      setLocationId(data.id);
+
+      // Reset formulier
+      setNewLocationName('');
+      setNewLocationAddress('');
+      setNewLocationProjectId('');
+      setShowNewLocationDialog(false);
+
+      toast({
+        title: 'Locatie toegevoegd',
+        description: `${data.name} is toegevoegd aan de lijst`,
+      });
+    } catch (error: any) {
+      console.error('Error creating location:', error);
+      toast({
+        title: 'Fout bij toevoegen',
+        description: error.message,
+        variant: 'destructive',
+      });
+    } finally {
+      setSavingNewLocation(false);
+    }
+  };
+
+  const handleCreateNewProject = async () => {
+    if (!newProjectName.trim()) {
+      toast({
+        title: 'Validatiefout',
+        description: 'Vul minimaal een projectnaam in',
+        variant: 'destructive',
+      });
+      return;
+    }
+
+    if (!newProjectCode.trim()) {
+      toast({
+        title: 'Validatiefout',
+        description: 'Vul een projectcode in',
+        variant: 'destructive',
+      });
+      return;
+    }
+
+    if (!newProjectClientId) {
+      toast({
+        title: 'Validatiefout',
+        description: 'Selecteer een klant voor dit project',
+        variant: 'destructive',
+      });
+      return;
+    }
+
+    setSavingNewProject(true);
+    try {
+      const { data, error } = await supabase
+        .from('projects')
+        .insert({
+          name: newProjectName.trim(),
+          code: newProjectCode.trim(),
+          description: newProjectDescription.trim() || null,
+          client_id: newProjectClientId,
+          active: true,
+        })
+        .select('id, name, client:clients(name)')
+        .single();
+
+      if (error) throw error;
+
+      // Voeg nieuwe project toe aan de lijst
+      setProjects([...projects, data as any]);
+
+      // Stel het nieuwe project in als geselecteerd project in de locatie dialog
+      setNewLocationProjectId(data.id);
+
+      // Reset formulier
+      setNewProjectName('');
+      setNewProjectCode('');
+      setNewProjectDescription('');
+      setNewProjectClientId('');
+      setShowNewProjectDialog(false);
+
+      toast({
+        title: 'Project toegevoegd',
+        description: `${data.name} is toegevoegd aan de lijst`,
+      });
+    } catch (error: any) {
+      console.error('Error creating project:', error);
+      toast({
+        title: 'Fout bij toevoegen',
+        description: error.message,
+        variant: 'destructive',
+      });
+    } finally {
+      setSavingNewProject(false);
+    }
+  };
+
   const loadTimesheet = async (id: string) => {
     setLoading(true);
     try {
       // Fetch timesheet
       const { data: timesheet, error: timesheetError } = await supabase
-        .from('timesheets')
+        .from('v_timesheets')
         .select('*')
         .eq('id', id)
         .single();
@@ -508,7 +724,7 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
 
       // Fetch entries
       const { data: entriesData, error: entriesError } = await supabase
-        .from('timesheet_entries')
+        .from('v_timesheet_entries')
         .select('*')
         .eq('timesheet_id', id);
 
@@ -516,7 +732,7 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
 
       // Fetch machine usages
       const { data: machinesData, error: machinesError } = await supabase
-        .from('machine_usage')
+        .from('v_machine_usage')
         .select('*')
         .eq('timesheet_id', id);
 
@@ -524,7 +740,7 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
 
       // Fetch overtime hours
       const { data: overtimeData, error: overtimeError } = await supabase
-        .from('overtime_hours')
+        .from('v_overtime_hours')
         .select('*')
         .eq('timesheet_id', id);
 
@@ -799,6 +1015,47 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
   const promptDeleteEntry = (index: number) => {
     setPendingDeleteEntryIndex(index);
     setShowDeleteEntryConfirm(true);
+  };
+
+  const promptEditEntry = (index: number) => {
+    const entry = entries[index];
+
+    // Pre-fill all temp variables with existing entry data
+    setPendingEntryIndex(index);
+    setTempHours(entry.hours_decimal || 8);
+    setTempBreakMinutes(entry.break_minutes || 30);
+    setTempHoursConfirmed(entry.hours_decimal > 0);
+    setTempBreakConfirmed(entry.break_minutes >= 0);
+    setTempEntryNotes(entry.notes || '');
+    setTempNotesEnabled(!!entry.notes);
+
+    // Pre-fill machines
+    if (entry.machineUsages && entry.machineUsages.length > 0) {
+      setTempMachines(entry.machineUsages.map(mu => ({
+        machine_id: mu.machine_id,
+        qty_hours: mu.qty_hours,
+        qty_days: mu.qty_days
+      })));
+      setTempMachinesEnabled(true);
+    } else {
+      setTempMachines([]);
+      setTempMachinesEnabled(false);
+    }
+
+    // Pre-fill overtime
+    if (entry.overtimeHours && entry.overtimeHours.length > 0) {
+      setTempOvertimes(entry.overtimeHours.map(ot => ({
+        day: ot.day,
+        hours: ot.hours
+      })));
+      setTempOvertimeEnabled(true);
+    } else {
+      setTempOvertimes([]);
+      setTempOvertimeEnabled(false);
+    }
+
+    // Open the dialog
+    setShowEntryConfirm(true);
   };
 
   const confirmDeleteEntry = () => {
@@ -1480,10 +1737,14 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
             // Sla machines op voor deze medewerker
             if (entry.machineUsages && entry.machineUsages.length > 0) {
               const validMachines = entry.machineUsages.filter(m =>
-                m.machine_id && m.machine_id !== '' && (m.qty_hours > 0 || m.qty_days > 0)
+                m.machine_id &&
+                m.machine_id !== '' &&
+                m.machine_id.trim() !== '' && // Extra check voor whitespace
+                (m.qty_hours > 0 || m.qty_days > 0)
               );
 
               if (validMachines.length > 0) {
+                console.log('💾 Saving machines for entry:', insertedEntry.id, validMachines);
                 const { error: machineError } = await supabase
                   .from('machine_usage')
                   .insert(validMachines.map(m => ({
@@ -1497,7 +1758,7 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
                   })));
 
                 if (machineError) {
-                  console.error('Error inserting machines for entry:', machineError);
+                  console.error('❌ Error inserting machines for entry:', machineError);
                   throw machineError;
                 }
               }
@@ -1510,21 +1771,26 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
       const validMachineUsages = machineUsages.filter(m =>
         m.machine_id &&
         m.machine_id !== '' &&
+        m.machine_id.trim() !== '' && // Extra check voor whitespace
         (m.qty_hours > 0 || m.qty_days > 0)
       );
 
       if (validMachineUsages.length > 0) {
+        console.log('💾 Saving machine usages (timesheet-level):', validMachineUsages);
         const { error: machinesError } = await supabase
           .from('machine_usage')
           .insert(validMachineUsages.map(m => ({
             machine_id: m.machine_id,
-            qty_hours: m.qty_hours,
-            qty_days: m.qty_days,
-            notes: m.notes,
+            qty_hours: m.qty_hours || 0,
+            qty_days: m.qty_days || 0,
+            notes: m.notes || '',
             timesheet_id: timesheet.id,
             timesheet_entry_id: null // Geen koppeling aan specifieke medewerker
           })));
-        if (machinesError) throw machinesError;
+        if (machinesError) {
+          console.error('❌ Error inserting machine usages:', machinesError);
+          throw machinesError;
+        }
       }
 
       // Insert overtime hours op timesheet-niveau (voor backwards compatibility)
@@ -1550,8 +1816,8 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
       }
 
       toast({
-        title: submit ? 'Dagstaat ingediend' : 'Dagstaat opgeslagen',
-        description: submit ? 'De dagstaat is succesvol ingediend' : 'De dagstaat is opgeslagen als concept',
+        title: submit ? 'Dagstaat opgeslagen' : 'Dagstaat opgeslagen als concept',
+        description: submit ? 'De dagstaat is succesvol opgeslagen' : 'De dagstaat is opgeslagen als concept',
       });
 
       // Clear localStorage en reset form
@@ -1571,7 +1837,7 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
         showOvertimeSection: false,
         showMachineSection: false
       }]);
-      setMachineUsages([{ machine_id: '', qty_hours: 0, qty_days: 0, notes: '', confirmed: false }]);
+      setMachineUsages([]);
       setDailyHours([]);
       setOvertimeHours([]);
 
@@ -1685,11 +1951,21 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
           <Label htmlFor="location" className="text-blue-600 font-semibold">
             Locatie <span className="text-red-500">*</span>
           </Label>
-          <Select value={locationId} onValueChange={setLocationId}>
+          <Select value={locationId} onValueChange={(value) => {
+            if (value === '__new__') {
+              setShowNewLocationDialog(true);
+            } else {
+              setLocationId(value);
+            }
+          }}>
             <SelectTrigger id="location" className={`border-blue-300 focus:border-blue-500 ${!locationId ? 'border-red-300' : ''}`}>
               <SelectValue placeholder="Selecteer locatie (verplicht)" />
             </SelectTrigger>
             <SelectContent position="popper" className="max-h-[300px] overflow-y-auto">
+              <SelectItem value="__new__" className="text-blue-600 font-semibold bg-blue-50">
+                + Nieuwe locatie toevoegen
+              </SelectItem>
+              <div className="border-t my-1" />
               {locations.map((loc) => (
                 <SelectItem key={loc.id} value={loc.id}>
                   {loc.project.client.name} - {loc.project.name} - {loc.name}
@@ -1819,7 +2095,17 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
                   </div>
                 )}
 
-                <div className="flex justify-end">
+                <div className="flex justify-end gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => promptEditEntry(index)}
+                    className="gap-1"
+                  >
+                    <Pencil className="h-4 w-4" />
+                    Aanpassen
+                  </Button>
                   <Button
                     type="button"
                     variant="outline"
@@ -1881,8 +2167,8 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
           className="flex-1"
         >
           {saving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-          <Send className="mr-2 h-4 w-4" />
-          Indienen
+          <Save className="mr-2 h-4 w-4" />
+          Opslaan
         </Button>
       </div>
 
@@ -2958,13 +3244,49 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
 
             <div className="space-y-2">
               <Label htmlFor="new-staff-email">E-mailadres (optioneel)</Label>
-              <Input
-                id="new-staff-email"
-                type="email"
-                placeholder="naam@voorbeeld.nl"
-                value={newStaffEmail}
-                onChange={(e) => setNewStaffEmail(e.target.value)}
-              />
+              <div className="relative">
+                <Input
+                  id="new-staff-email"
+                  type="email"
+                  placeholder="naam@voorbeeld.nl"
+                  value={newStaffEmail}
+                  onChange={(e) => setNewStaffEmail(e.target.value)}
+                  onFocus={() => setShowEmailSuggestions(true)}
+                  onBlur={() => setTimeout(() => setShowEmailSuggestions(false), 200)}
+                />
+                {showEmailSuggestions && savedEmails.length > 0 && (
+                  <div className="absolute z-50 w-full mt-1 bg-white border border-gray-200 rounded-md shadow-lg max-h-48 overflow-y-auto">
+                    <div className="p-2 text-xs text-gray-500 border-b">Opgeslagen emails</div>
+                    {savedEmails.map((saved) => (
+                      <button
+                        key={saved.id}
+                        type="button"
+                        className="w-full px-3 py-2 text-left hover:bg-blue-50 transition-colors"
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          setNewStaffEmail(saved.email);
+                          setShowEmailSuggestions(false);
+                        }}
+                      >
+                        <div className="font-medium text-sm">{saved.email}</div>
+                        {saved.label && <div className="text-xs text-gray-500">{saved.label}</div>}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+              {newStaffEmail && (
+                <div className="flex items-center space-x-2 mt-2">
+                  <Checkbox
+                    id="save-email"
+                    checked={saveEmailChecked}
+                    onCheckedChange={(checked) => setSaveEmailChecked(!!checked)}
+                  />
+                  <Label htmlFor="save-email" className="text-sm cursor-pointer">
+                    Email opslaan voor later gebruik
+                  </Label>
+                </div>
+              )}
             </div>
 
             <div className="space-y-2">
@@ -3053,6 +3375,7 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
                 setZzpCompanyName('');
                 setZzpKvk('');
                 setZzpBtw('');
+                setSaveEmailChecked(false);
               }}
             >
               Annuleren
@@ -3062,6 +3385,190 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
               disabled={!newStaffName.trim() || savingNewStaff}
             >
               {savingNewStaff && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              Toevoegen
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* Nieuwe locatie toevoegen dialog */}
+      <AlertDialog open={showNewLocationDialog} onOpenChange={setShowNewLocationDialog}>
+        <AlertDialogContent className="sm:max-w-lg">
+          <AlertDialogHeader>
+            <AlertDialogTitle className="flex items-center gap-2">
+              <Plus className="h-5 w-5 text-blue-600" />
+              Nieuwe locatie toevoegen
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              Vul de gegevens in van de nieuwe locatie. Naam en project zijn verplicht.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+
+          <div className="space-y-4 py-4">
+            <div className="space-y-2">
+              <Label htmlFor="new-location-project">
+                Project <span className="text-red-500">*</span>
+              </Label>
+              <Select
+                value={newLocationProjectId}
+                onValueChange={(value) => {
+                  if (value === '__new_project__') {
+                    setShowNewProjectDialog(true);
+                  } else {
+                    setNewLocationProjectId(value);
+                  }
+                }}
+              >
+                <SelectTrigger id="new-location-project">
+                  <SelectValue placeholder="Selecteer project" />
+                </SelectTrigger>
+                <SelectContent position="popper" className="max-h-[300px] overflow-y-auto">
+                  <SelectItem value="__new_project__" className="text-blue-600 font-semibold bg-blue-50">
+                    + Nieuw project toevoegen
+                  </SelectItem>
+                  <div className="border-t my-1" />
+                  {projects.map((proj) => (
+                    <SelectItem key={proj.id} value={proj.id}>
+                      {proj.client.name} - {proj.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="new-location-name">
+                Locatienaam <span className="text-red-500">*</span>
+              </Label>
+              <Input
+                id="new-location-name"
+                placeholder="bijv. Noordzijde, Zuidzijde, Hoofdlocatie"
+                value={newLocationName}
+                onChange={(e) => setNewLocationName(e.target.value)}
+                autoFocus
+              />
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="new-location-address">Adres (optioneel)</Label>
+              <Input
+                id="new-location-address"
+                placeholder="Straatnaam 123, Plaats"
+                value={newLocationAddress}
+                onChange={(e) => setNewLocationAddress(e.target.value)}
+              />
+            </div>
+          </div>
+
+          <AlertDialogFooter>
+            <AlertDialogCancel
+              onClick={() => {
+                setNewLocationName('');
+                setNewLocationAddress('');
+                setNewLocationProjectId('');
+              }}
+            >
+              Annuleren
+            </AlertDialogCancel>
+            <AlertDialogAction
+              onClick={handleCreateNewLocation}
+              disabled={!newLocationName.trim() || !newLocationProjectId || savingNewLocation}
+            >
+              {savingNewLocation && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              Toevoegen
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* Nieuw project toevoegen dialog */}
+      <AlertDialog open={showNewProjectDialog} onOpenChange={setShowNewProjectDialog}>
+        <AlertDialogContent className="sm:max-w-lg">
+          <AlertDialogHeader>
+            <AlertDialogTitle className="flex items-center gap-2">
+              <Plus className="h-5 w-5 text-blue-600" />
+              Nieuw project toevoegen
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              Vul de gegevens in van het nieuwe project. Klant, code en naam zijn verplicht.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+
+          <div className="space-y-4 py-4">
+            <div className="space-y-2">
+              <Label htmlFor="new-project-client">
+                Klant <span className="text-red-500">*</span>
+              </Label>
+              <Select
+                value={newProjectClientId}
+                onValueChange={setNewProjectClientId}
+              >
+                <SelectTrigger id="new-project-client">
+                  <SelectValue placeholder="Selecteer klant" />
+                </SelectTrigger>
+                <SelectContent position="popper" className="max-h-[300px] overflow-y-auto">
+                  {clients.map((client) => (
+                    <SelectItem key={client.id} value={client.id}>
+                      {client.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="new-project-code">
+                Projectcode <span className="text-red-500">*</span>
+              </Label>
+              <Input
+                id="new-project-code"
+                placeholder="bijv. PRJ-2024-001"
+                value={newProjectCode}
+                onChange={(e) => setNewProjectCode(e.target.value)}
+              />
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="new-project-name">
+                Projectnaam <span className="text-red-500">*</span>
+              </Label>
+              <Input
+                id="new-project-name"
+                placeholder="bijv. Stadsbrug Renovatie"
+                value={newProjectName}
+                onChange={(e) => setNewProjectName(e.target.value)}
+                autoFocus
+              />
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="new-project-description">Beschrijving (optioneel)</Label>
+              <Textarea
+                id="new-project-description"
+                placeholder="Korte beschrijving van het project"
+                value={newProjectDescription}
+                onChange={(e) => setNewProjectDescription(e.target.value)}
+                rows={3}
+              />
+            </div>
+          </div>
+
+          <AlertDialogFooter>
+            <AlertDialogCancel
+              onClick={() => {
+                setNewProjectName('');
+                setNewProjectCode('');
+                setNewProjectDescription('');
+                setNewProjectClientId('');
+              }}
+            >
+              Annuleren
+            </AlertDialogCancel>
+            <AlertDialogAction
+              onClick={handleCreateNewProject}
+              disabled={!newProjectName.trim() || !newProjectCode.trim() || !newProjectClientId || savingNewProject}
+            >
+              {savingNewProject && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
               Toevoegen
             </AlertDialogAction>
           </AlertDialogFooter>

@@ -1,34 +1,44 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '@/hooks/useAuth';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { HardHat, Loader2 } from 'lucide-react';
+import { HardHat, Loader2, ClipboardList, Building2, ArrowLeft } from 'lucide-react';
 
 const Auth = () => {
+  const [searchParams] = useSearchParams();
+  const mode = searchParams.get('mode') as 'foreman' | 'office' | null;
+
   const [isLoading, setIsLoading] = useState(false);
   const [loginEmail, setLoginEmail] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
   const [signupEmail, setSignupEmail] = useState('');
   const [signupPassword, setSignupPassword] = useState('');
   const [signupFullName, setSignupFullName] = useState('');
-  
+
   const { signIn, signUp } = useAuth();
   const navigate = useNavigate();
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsLoading(true);
-    
+
     const { error } = await signIn(loginEmail, loginPassword);
-    
+
     if (!error) {
-      navigate('/');
+      // Redirect based on selected mode, or to home for role detection
+      if (mode === 'foreman') {
+        navigate('/foreman');
+      } else if (mode === 'office') {
+        navigate('/office');
+      } else {
+        navigate('/');
+      }
     }
-    
+
     setIsLoading(false);
   };
 
@@ -46,6 +56,33 @@ const Auth = () => {
     setIsLoading(false);
   };
 
+  const getModeConfig = () => {
+    if (mode === 'foreman') {
+      return {
+        icon: ClipboardList,
+        title: 'Voorman App',
+        description: 'Log in om dagstaten in te vullen',
+        color: 'primary'
+      };
+    } else if (mode === 'office') {
+      return {
+        icon: Building2,
+        title: 'Kantoor Portaal',
+        description: 'Log in om tarieven en facturatie te beheren',
+        color: 'accent'
+      };
+    }
+    return {
+      icon: HardHat,
+      title: 'BouwApp',
+      description: 'Log in of maak een account aan',
+      color: 'primary'
+    };
+  };
+
+  const config = getModeConfig();
+  const ModeIcon = config.icon;
+
   return (
     <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-primary/5 via-background to-accent/5 p-4">
       {/* Skip to main content link for keyboard navigation */}
@@ -57,19 +94,32 @@ const Auth = () => {
       </a>
 
       <div className="w-full max-w-md">
+        {mode && (
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => navigate('/')}
+            className="mb-4"
+            aria-label="Terug naar rolselectie"
+          >
+            <ArrowLeft className="mr-2 h-4 w-4" aria-hidden="true" />
+            Terug
+          </Button>
+        )}
+
         <div className="flex items-center justify-center mb-8 gap-3">
-          <div className="p-3 rounded-xl bg-gradient-to-br from-primary to-primary-hover shadow-medium" aria-hidden="true">
-            <HardHat className="h-8 w-8 text-primary-foreground" aria-hidden="true" />
+          <div className={`p-3 rounded-xl bg-gradient-to-br ${mode === 'office' ? 'from-accent to-accent-hover' : 'from-primary to-primary-hover'} shadow-medium`} aria-hidden="true">
+            <ModeIcon className="h-8 w-8 text-primary-foreground" aria-hidden="true" />
           </div>
           <h1 className="text-3xl font-bold bg-gradient-to-r from-primary to-accent bg-clip-text text-transparent">
-            BouwApp
+            {config.title}
           </h1>
         </div>
 
         <Card className="shadow-strong border-border/50">
           <CardHeader>
             <CardTitle>Welkom</CardTitle>
-            <CardDescription>Log in of maak een account aan</CardDescription>
+            <CardDescription>{config.description}</CardDescription>
           </CardHeader>
           <CardContent id="main-content">
             <Tabs defaultValue="login" className="w-full">

@@ -24,41 +24,66 @@ dist-ssr
 *.sw?
 .vercel
 
-@"
-  # Dependencies
-  node_modules/
-  npm-debug.log
-  yarn-error.log
+# Dependencies
+node_modules/
+npm-debug.log
+yarn-error.log
 
-  # Build outputs
-  dist/
-  build/
-  .output/
+# Build outputs
+dist/
+build/
+.output/
 
-  # Android
-  android/app/build/
-  android/build/
-  android/.gradle/
-  android/local.properties
-  *.iml
-  .gradle
-  .idea
-  *.apk
-  *.aab
+# Android
+android/app/build/
+android/build/
+android/.gradle/
+android/local.properties
+*.iml
+.gradle
+.idea
+*.apk
+*.aab
 
-  # Capacitor
-  .capacitor/
-  ios/
+# Capacitor
+.capacitor/
+ios/
 
-  # Environment
-  .env
-  .env.local
-  .env.*.local
+# Environment variables (NEVER COMMIT THESE)
+.env
+.env.*
+.env.local
+.env.*.local
+.env.vars
 
-  # IDE
-  .vscode/
-  .DS_Store
-  *.swp
-  *.swo
-  *~
-  "@ | Out-File -FilePath ".gitignore" -Encoding UTF8
+# IDE
+.vscode/
+.DS_Store
+*.swp
+*.swo
+*~
+
+# Temporary and test files
+nul
+*.tmp
+*.temp
+
+# Test and diagnostic scripts
+check_*.js
+create_*.js
+diagnose_*.js
+fix_*.js
+reset_*.js
+run_*.js
+test_*.js
+update_*.js
+
+# Temporary SQL files
+*.sql.SKIP
+*.sql.BACKUP
+
+# Supabase temp files
+supabase/.temp/
+
+# Generated PDFs (project-specific)
+*.pdf

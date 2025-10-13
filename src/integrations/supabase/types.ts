@@ -12,6 +12,31 @@ export type Database = {
   __InternalSupabase: {
     PostgrestVersion: "13.0.5"
   }
+  graphql_public: {
+    Tables: {
+      [_ in never]: never
+    }
+    Views: {
+      [_ in never]: never
+    }
+    Functions: {
+      graphql: {
+        Args: {
+          extensions?: Json
+          operationName?: string
+          query?: string
+          variables?: Json
+        }
+        Returns: Json
+      }
+    }
+    Enums: {
+      [_ in never]: never
+    }
+    CompositeTypes: {
+      [_ in never]: never
+    }
+  }
   public: {
     Tables: {
       clients: {
@@ -87,13 +112,6 @@ export type Database = {
             referencedRelation: "v_staff"
             referencedColumns: ["id"]
           },
-          {
-            foreignKeyName: "foreman_locations_foreman_id_fkey"
-            columns: ["foreman_id"]
-            isOneToOne: false
-            referencedRelation: "v_timesheets"
-            referencedColumns: ["foreman_staff_id"]
-          },
         ]
       }
       foreman_workers: {
@@ -135,13 +153,6 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "v_staff"
             referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "foreman_workers_foreman_id_fkey"
-            columns: ["foreman_id"]
-            isOneToOne: false
-            referencedRelation: "v_timesheets"
-            referencedColumns: ["foreman_staff_id"]
           },
         ]
       }
@@ -205,13 +216,6 @@ export type Database = {
             referencedRelation: "projects"
             referencedColumns: ["id"]
           },
-          {
-            foreignKeyName: "fk_locations_project"
-            columns: ["project_id"]
-            isOneToOne: false
-            referencedRelation: "v_timesheets"
-            referencedColumns: ["project_id"]
-          },
         ]
       }
       machine_usage: {
@@ -267,21 +271,14 @@ export type Database = {
             referencedColumns: ["id"]
           },
           {
-            foreignKeyName: "machine_usage_timesheet_id_fkey"
-            columns: ["timesheet_id"]
+            foreignKeyName: "machine_usage_timesheet_entry_id_fkey"
+            columns: ["timesheet_entry_id"]
             isOneToOne: false
-            referencedRelation: "timesheets"
+            referencedRelation: "timesheet_entries"
             referencedColumns: ["id"]
           },
           {
             foreignKeyName: "machine_usage_timesheet_id_fkey"
-            columns: ["timesheet_id"]
-            isOneToOne: false
-            referencedRelation: "v_timesheets"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "mu_timesheet_fk"
             columns: ["timesheet_id"]
             isOneToOne: false
             referencedRelation: "timesheets"
@@ -291,7 +288,7 @@ export type Database = {
             foreignKeyName: "mu_timesheet_fk"
             columns: ["timesheet_id"]
             isOneToOne: false
-            referencedRelation: "v_timesheets"
+            referencedRelation: "timesheets"
             referencedColumns: ["id"]
           },
         ]
@@ -377,17 +374,17 @@ export type Database = {
         }
         Relationships: [
           {
-            foreignKeyName: "overtime_hours_timesheet_id_fkey"
-            columns: ["timesheet_id"]
+            foreignKeyName: "overtime_hours_timesheet_entry_id_fkey"
+            columns: ["timesheet_entry_id"]
             isOneToOne: false
-            referencedRelation: "timesheets"
+            referencedRelation: "timesheet_entries"
             referencedColumns: ["id"]
           },
           {
             foreignKeyName: "overtime_hours_timesheet_id_fkey"
             columns: ["timesheet_id"]
             isOneToOne: false
-            referencedRelation: "v_timesheets"
+            referencedRelation: "timesheets"
             referencedColumns: ["id"]
           },
         ]
@@ -457,13 +454,6 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "clients"
             referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "fk_projects_client"
-            columns: ["client_id"]
-            isOneToOne: false
-            referencedRelation: "v_timesheets"
-            referencedColumns: ["client_id"]
           },
         ]
       }
@@ -540,6 +530,36 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      saved_emails: {
+        Row: {
+          created_at: string | null
+          email: string
+          id: string
+          label: string | null
+          updated_at: string | null
+          usage_count: number | null
+          user_id: string | null
+        }
+        Insert: {
+          created_at?: string | null
+          email: string
+          id?: string
+          label?: string | null
+          updated_at?: string | null
+          usage_count?: number | null
+          user_id?: string | null
+        }
+        Update: {
+          created_at?: string | null
+          email?: string
+          id?: string
+          label?: string | null
+          updated_at?: string | null
+          usage_count?: number | null
+          user_id?: string | null
+        }
+        Relationships: []
       }
       staff: {
         Row: {
@@ -647,13 +667,6 @@ export type Database = {
             referencedColumns: ["id"]
           },
           {
-            foreignKeyName: "te_timesheet_fk"
-            columns: ["timesheet_id"]
-            isOneToOne: false
-            referencedRelation: "v_timesheets"
-            referencedColumns: ["id"]
-          },
-          {
             foreignKeyName: "timesheet_entries_function_id_fkey"
             columns: ["function_id"]
             isOneToOne: false
@@ -682,24 +695,10 @@ export type Database = {
             referencedColumns: ["id"]
           },
           {
-            foreignKeyName: "timesheet_entries_staff_id_fkey"
-            columns: ["staff_id"]
-            isOneToOne: false
-            referencedRelation: "v_timesheets"
-            referencedColumns: ["foreman_staff_id"]
-          },
-          {
             foreignKeyName: "timesheet_entries_timesheet_id_fkey"
             columns: ["timesheet_id"]
             isOneToOne: false
             referencedRelation: "timesheets"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "timesheet_entries_timesheet_id_fkey"
-            columns: ["timesheet_id"]
-            isOneToOne: false
-            referencedRelation: "v_timesheets"
             referencedColumns: ["id"]
           },
         ]
@@ -754,13 +753,6 @@ export type Database = {
             referencedColumns: ["id"]
           },
           {
-            foreignKeyName: "timesheets_foreman_fk"
-            columns: ["foreman_id"]
-            isOneToOne: false
-            referencedRelation: "v_timesheets"
-            referencedColumns: ["foreman_staff_id"]
-          },
-          {
             foreignKeyName: "timesheets_foreman_id_fkey"
             columns: ["foreman_id"]
             isOneToOne: false
@@ -775,27 +767,55 @@ export type Database = {
             referencedColumns: ["id"]
           },
           {
-            foreignKeyName: "timesheets_foreman_id_fkey"
-            columns: ["foreman_id"]
-            isOneToOne: false
-            referencedRelation: "v_timesheets"
-            referencedColumns: ["foreman_staff_id"]
-          },
-          {
             foreignKeyName: "timesheets_location_id_fkey"
             columns: ["location_id"]
             isOneToOne: false
             referencedRelation: "locations"
             referencedColumns: ["id"]
           },
-          {
-            foreignKeyName: "timesheets_location_id_fkey"
-            columns: ["location_id"]
-            isOneToOne: false
-            referencedRelation: "v_timesheets"
-            referencedColumns: ["location_id"]
-          },
         ]
+      }
+      timesheets_orphaned_backup: {
+        Row: {
+          archived_at: string | null
+          created_at: string | null
+          date: string
+          foreman_id: string
+          id: string
+          location_id: string
+          notes: string | null
+          reason: string | null
+          status: Database["public"]["Enums"]["timesheet_status"] | null
+          submitted_at: string | null
+          updated_at: string | null
+        }
+        Insert: {
+          archived_at?: string | null
+          created_at?: string | null
+          date: string
+          foreman_id: string
+          id?: string
+          location_id: string
+          notes?: string | null
+          reason?: string | null
+          status?: Database["public"]["Enums"]["timesheet_status"] | null
+          submitted_at?: string | null
+          updated_at?: string | null
+        }
+        Update: {
+          archived_at?: string | null
+          created_at?: string | null
+          date?: string
+          foreman_id?: string
+          id?: string
+          location_id?: string
+          notes?: string | null
+          reason?: string | null
+          status?: Database["public"]["Enums"]["timesheet_status"] | null
+          submitted_at?: string | null
+          updated_at?: string | null
+        }
+        Relationships: []
       }
       user_roles: {
         Row: {
@@ -936,25 +956,46 @@ export type Database = {
       }
       v_timesheets: {
         Row: {
-          client_id: string | null
-          client_name: string | null
           created_at: string | null
           date: string | null
-          foreman_name: string | null
-          foreman_staff_id: string | null
+          foreman_id: string | null
           id: string | null
           location_id: string | null
-          location_name: string | null
           notes: string | null
-          project_id: string | null
-          project_name: string | null
-          status: Database["public"]["Enums"]["timesheet_status"] | null
+          status: string | null
+          submitted_at: string | null
           updated_at: string | null
+        }
+        Insert: {
+          created_at?: string | null
+          date?: string | null
+          foreman_id?: string | null
+          id?: string | null
+          location_id?: string | null
+          notes?: string | null
+          status?: string | null
+          submitted_at?: string | null
+          updated_at?: string | null
+        }
+        Update: {
+          created_at?: string | null
+          date?: string | null
+          foreman_id?: string | null
+          id?: string | null
+          location_id?: string | null
+          notes?: string | null
+          status?: string | null
+          submitted_at?: string | null
+          updated_at?: string | null
         }
         Relationships: []
       }
     }
     Functions: {
+      can_access_schema: {
+        Args: { schema_name: string }
+        Returns: boolean
+      }
       get_my_staff_id: {
         Args: Record<PropertyKey, never>
         Returns: string
@@ -1012,6 +1053,7 @@ export type Database = {
         | "SUNDAY"
       function_code: "VOORMAN" | "MACHINIST" | "GRONDWERKER" | "STRATENMAKER"
       machine_unit: "HOUR" | "DAY"
+      overtime_type: "weekdag" | "zaterdag" | "zondag" | "feestdag"
       rate_scope: "GLOBAL" | "CLIENT" | "PROJECT"
       timesheet_status: "DRAFT" | "SUBMITTED" | "LOCKED"
     }
@@ -1139,6 +1181,9 @@ export type CompositeTypes<
     : never
 
 export const Constants = {
+  graphql_public: {
+    Enums: {},
+  },
   public: {
     Enums: {
       app_role: ["ADMIN", "OFFICE", "FOREMAN", "CLIENT"],
@@ -1153,6 +1198,7 @@ export const Constants = {
       ],
       function_code: ["VOORMAN", "MACHINIST", "GRONDWERKER", "STRATENMAKER"],
       machine_unit: ["HOUR", "DAY"],
+      overtime_type: ["weekdag", "zaterdag", "zondag", "feestdag"],
       rate_scope: ["GLOBAL", "CLIENT", "PROJECT"],
       timesheet_status: ["DRAFT", "SUBMITTED", "LOCKED"],
     },
