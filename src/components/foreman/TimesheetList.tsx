@@ -130,10 +130,25 @@ const TimesheetList = ({ onEdit }: TimesheetListProps) => {
         .order('date', { ascending: false })
         .limit(20);
 
-      if (error) throw error;
+      if (error) {
+        console.error('Error fetching timesheets:', error);
+        console.error('Error details:', {
+          code: error.code,
+          message: error.message,
+          details: error.details,
+          hint: error.hint
+        });
+        throw error;
+      }
       setTimesheets(data as any || []);
-    } catch (error) {
+    } catch (error: any) {
       console.error('Error fetching timesheets:', error);
+      toast({
+        title: "Fout bij laden",
+        description: error?.message || "Kon dagstaten niet laden. Controleer de console voor details.",
+        variant: "destructive",
+      });
+      setTimesheets([]);
     } finally {
       setLoading(false);
     }
@@ -144,7 +159,7 @@ const TimesheetList = ({ onEdit }: TimesheetListProps) => {
       case 'DRAFT':
         return <Badge variant="secondary">Concept</Badge>;
       case 'SUBMITTED':
-        return <Badge className="bg-success text-success-foreground">Ingediend</Badge>;
+        return <Badge className="bg-success text-success-foreground">Opgeslagen</Badge>;
       case 'LOCKED':
         return <Badge variant="outline">Vergrendeld</Badge>;
       default:

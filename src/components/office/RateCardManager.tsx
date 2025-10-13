@@ -45,7 +45,7 @@ const RateCardManager = () => {
     try {
       const [ratesRes, functionsRes, machinesRes] = await Promise.all([
         supabase
-          .from('rate_cards')
+          .from('v_rate_cards')
           .select('*, functions(label), machines(name)')
           .eq('scope', 'GLOBAL')
           .order('created_at', { ascending: false }),
@@ -89,7 +89,7 @@ const RateCardManager = () => {
         rate_day: newRateDay ? parseFloat(newRateDay) : null,
       };
 
-      const { error } = await supabase.from('rate_cards').insert(rateData);
+      const { error } = await supabase.from('v_rate_cards').insert(rateData);
 
       if (error) throw error;
 
@@ -119,7 +119,7 @@ const RateCardManager = () => {
 
   const handleDeleteRate = async (id: string) => {
     try {
-      const { error } = await supabase.from('rate_cards').delete().eq('id', id);
+      const { error } = await supabase.from('v_rate_cards').delete().eq('id', id);
 
       if (error) throw error;
 

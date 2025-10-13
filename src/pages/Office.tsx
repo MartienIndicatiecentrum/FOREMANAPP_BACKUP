@@ -1,8 +1,11 @@
+import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useAuth } from '@/hooks/useAuth';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Building2, LogOut, DollarSign, Users, FileText, Receipt, Wallet } from 'lucide-react';
+import { Building2, LogOut, DollarSign, Users, FileText, Receipt, Wallet, LayoutDashboard, ClipboardList } from 'lucide-react';
+import OfficeDashboard from '@/components/office/OfficeDashboard';
 import RateCardManager from '@/components/office/RateCardManager';
 import TimesheetOverview from '@/components/office/TimesheetOverview';
 import WeeklyStatementGenerator from '@/components/office/WeeklyStatementGenerator';
@@ -11,6 +14,8 @@ import ZZPInvoiceManagement from '@/components/office/ZZPInvoiceManagement';
 
 const Office = () => {
   const { signOut, user } = useAuth();
+  const navigate = useNavigate();
+  const [activeTab, setActiveTab] = useState('dashboard');
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-background via-background to-accent/5">
@@ -33,16 +38,32 @@ const Office = () => {
               <p className="text-sm text-muted-foreground">Beheer en facturatie</p>
             </div>
           </div>
-          <Button variant="outline" size="sm" onClick={signOut} aria-label="Uitloggen en terug naar inlogpagina">
-            <LogOut className="mr-2 h-4 w-4" aria-hidden="true" />
-            Uitloggen
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => navigate('/foreman')}
+              aria-label="Test voorman app"
+              className="border-primary/50 hover:bg-primary/10"
+            >
+              <ClipboardList className="mr-2 h-4 w-4" aria-hidden="true" />
+              Test Voorman App
+            </Button>
+            <Button variant="outline" size="sm" onClick={signOut} aria-label="Uitloggen en terug naar inlogpagina">
+              <LogOut className="mr-2 h-4 w-4" aria-hidden="true" />
+              Uitloggen
+            </Button>
+          </div>
         </div>
       </header>
 
       <main id="main-content" className="container mx-auto px-4 py-6">
-        <Tabs defaultValue="timesheets" className="w-full">
-          <TabsList className="grid w-full grid-cols-5">
+        <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
+          <TabsList className="grid w-full grid-cols-6">
+            <TabsTrigger value="dashboard">
+              <LayoutDashboard className="mr-2 h-4 w-4" aria-hidden="true" />
+              Dashboard
+            </TabsTrigger>
             <TabsTrigger value="timesheets">
               <FileText className="mr-2 h-4 w-4" aria-hidden="true" />
               Dagstaten
@@ -64,6 +85,10 @@ const Office = () => {
               Personeel
             </TabsTrigger>
           </TabsList>
+
+          <TabsContent value="dashboard" className="mt-6">
+            <OfficeDashboard onNavigate={setActiveTab} />
+          </TabsContent>
 
           <TabsContent value="timesheets" className="mt-6">
             <Card className="shadow-medium">

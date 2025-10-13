@@ -95,31 +95,39 @@ const Index = () => {
           </p>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-8 max-w-lg mx-auto" role="list">
-            <div className="p-6 rounded-lg bg-card border shadow-soft" role="listitem">
-              <ClipboardList className="h-8 w-8 text-primary mb-3 mx-auto" aria-hidden="true" />
+            <button
+              onClick={() => navigate('/auth?mode=foreman')}
+              className="p-6 rounded-lg bg-card border shadow-soft hover:shadow-medium hover:border-primary/50 transition-all cursor-pointer text-center group"
+              role="listitem"
+              aria-label="Inloggen als voorman"
+            >
+              <ClipboardList className="h-8 w-8 text-primary mb-3 mx-auto group-hover:scale-110 transition-transform" aria-hidden="true" />
               <h3 className="font-semibold mb-2">Voorman App</h3>
-              <p className="text-sm text-muted-foreground">
+              <p className="text-sm text-muted-foreground mb-3">
                 Snel dagstaten invullen per locatie
               </p>
-            </div>
-            <div className="p-6 rounded-lg bg-card border shadow-soft" role="listitem">
-              <Building2 className="h-8 w-8 text-accent mb-3 mx-auto" aria-hidden="true" />
+              <div className="flex items-center justify-center gap-2 text-primary text-sm font-medium">
+                Inloggen
+                <ArrowRight className="h-4 w-4 group-hover:translate-x-1 transition-transform" aria-hidden="true" />
+              </div>
+            </button>
+            <button
+              onClick={() => navigate('/auth?mode=office')}
+              className="p-6 rounded-lg bg-card border shadow-soft hover:shadow-medium hover:border-accent/50 transition-all cursor-pointer text-center group"
+              role="listitem"
+              aria-label="Inloggen voor kantoor"
+            >
+              <Building2 className="h-8 w-8 text-accent mb-3 mx-auto group-hover:scale-110 transition-transform" aria-hidden="true" />
               <h3 className="font-semibold mb-2">Kantoor Portaal</h3>
-              <p className="text-sm text-muted-foreground">
+              <p className="text-sm text-muted-foreground mb-3">
                 Beheer tarieven en facturatie
               </p>
-            </div>
+              <div className="flex items-center justify-center gap-2 text-accent text-sm font-medium">
+                Inloggen
+                <ArrowRight className="h-4 w-4 group-hover:translate-x-1 transition-transform" aria-hidden="true" />
+              </div>
+            </button>
           </div>
-
-          <Button
-            size="lg"
-            onClick={() => navigate('/auth')}
-            className="shadow-medium"
-            aria-label="Ga naar inlogpagina"
-          >
-            Inloggen
-            <ArrowRight className="ml-2 h-5 w-5" aria-hidden="true" />
-          </Button>
         </main>
       </div>
     );

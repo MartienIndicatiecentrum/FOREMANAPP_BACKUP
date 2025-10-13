@@ -1,18 +1,23 @@
 import { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useAuth } from '@/hooks/useAuth';
 import { supabase } from '@/integrations/supabase/client';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Calendar, ClipboardList, LogOut } from 'lucide-react';
+import { Calendar, ClipboardList, LogOut, Building2 } from 'lucide-react';
 import TimesheetForm from '@/components/foreman/TimesheetForm';
 import TimesheetList from '@/components/foreman/TimesheetList';
 
 const Foreman = () => {
-  const { signOut, user } = useAuth();
+  const { signOut, user, userRole } = useAuth();
+  const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState('new');
   const [profile, setProfile] = useState<any>(null);
   const [editingTimesheetId, setEditingTimesheetId] = useState<string | null>(null);
+
+  // Check if user is from office (testing mode)
+  const isOfficeUser = userRole === 'OFFICE' || userRole === 'ADMIN';
 
   useEffect(() => {
     if (user) {
@@ -69,14 +74,35 @@ const Foreman = () => {
               <ClipboardList className="h-5 w-5 text-primary-foreground" aria-hidden="true" />
             </div>
             <div>
-              <h1 className="text-xl font-bold text-foreground">Voorman App</h1>
+              <h1 className="text-xl font-bold text-foreground">
+                Voorman App
+                {isOfficeUser && (
+                  <span className="ml-2 text-xs bg-accent text-accent-foreground px-2 py-1 rounded">
+                    Test Modus
+                  </span>
+                )}
+              </h1>
               <p className="text-sm text-muted-foreground">{profile?.full_name}</p>
             </div>
           </div>
-          <Button variant="outline" size="sm" onClick={signOut} aria-label="Uitloggen en terug naar inlogpagina">
-            <LogOut className="mr-2 h-4 w-4" aria-hidden="true" />
-            Uitloggen
-          </Button>
+          <div className="flex items-center gap-2">
+            {isOfficeUser && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => navigate('/office')}
+                aria-label="Terug naar kantoorportaal"
+                className="border-accent/50 hover:bg-accent/10"
+              >
+                <Building2 className="mr-2 h-4 w-4" aria-hidden="true" />
+                Terug naar Kantoor
+              </Button>
+            )}
+            <Button variant="outline" size="sm" onClick={signOut} aria-label="Uitloggen en terug naar inlogpagina">
+              <LogOut className="mr-2 h-4 w-4" aria-hidden="true" />
+              Uitloggen
+            </Button>
+          </div>
         </div>
       </header>
 

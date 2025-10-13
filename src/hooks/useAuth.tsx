@@ -58,11 +58,25 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       const { data, error } = await supabase
         .from('user_roles')
         .select('role')
-        .eq('user_id', userId)
-        .single();
+        .eq('user_id', userId);
 
       if (error) throw error;
-      setUserRole(data?.role || null);
+
+      // Handle multiple roles - prioritize ADMIN > OFFICE > FOREMAN
+      if (data && data.length > 0) {
+        const roles = data.map(r => r.role);
+        if (roles.includes('ADMIN')) {
+          setUserRole('ADMIN');
+        } else if (roles.includes('OFFICE')) {
+          setUserRole('OFFICE');
+        } else if (roles.includes('FOREMAN')) {
+          setUserRole('FOREMAN');
+        } else {
+          setUserRole(null);
+        }
+      } else {
+        setUserRole(null);
+      }
     } catch (error) {
       console.error('Error fetching user role:', error);
       setUserRole(null);
@@ -167,6 +181,8 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         title: 'Uitgelogd',
         description: 'Je bent succesvol uitgelogd.',
       });
+      // Redirect to the main landing page after logout
+      window.location.href = '/';
     } catch (error: any) {
       toast({
         title: 'Fout bij uitloggen',
