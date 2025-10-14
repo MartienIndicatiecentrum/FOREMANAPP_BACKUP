@@ -7,8 +7,9 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Card, CardContent } from '@/components/ui/card';
+import { Badge } from '@/components/ui/badge';
 import { useToast } from '@/hooks/use-toast';
-import { Plus, Trash2, Save, Send, Loader2, AlertTriangle, Check, Pencil } from 'lucide-react';
+import { Plus, Trash2, Save, Send, Loader2, AlertTriangle, Check, Pencil, Building2 } from 'lucide-react';
 import { Separator } from '@/components/ui/separator';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
@@ -37,6 +38,8 @@ interface Location {
 interface Staff {
   id: string;
   full_name: string;
+  zzp?: string | null;
+  zzp_company_name?: string | null;
 }
 
 interface Function {
@@ -341,7 +344,7 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
       // Direct query for active staff (RPC function deprecated)
       const staffRes = await supabase
         .from('staff')
-        .select('id, full_name, active')
+        .select('id, full_name, active, zzp, zzp_company_name')
         .eq('active', true)
         .order('full_name');
 
@@ -2006,11 +2009,33 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
                       onValueChange={(value) => updateEntry(index, 'staff_id', value)}
                     >
                       <SelectTrigger>
-                        <SelectValue placeholder="Selecteer medewerker" />
+                        <SelectValue placeholder="Selecteer medewerker">
+                          {entry.staff_id && staff.find(s => s.id === entry.staff_id) && (
+                            <div className="flex items-center gap-2">
+                              <span>{staff.find(s => s.id === entry.staff_id)?.full_name}</span>
+                              {staff.find(s => s.id === entry.staff_id)?.zzp && (
+                                <Badge variant="outline" className="text-[10px] px-1 py-0 h-4 gap-0.5">
+                                  <Building2 className="h-2.5 w-2.5" />
+                                  ZZP
+                                </Badge>
+                              )}
+                            </div>
+                          )}
+                        </SelectValue>
                       </SelectTrigger>
                       <SelectContent position="popper" className="max-h-[300px] overflow-y-auto">
                         {staff.map((s) => (
-                          <SelectItem key={s.id} value={s.id}>{s.full_name}</SelectItem>
+                          <SelectItem key={s.id} value={s.id}>
+                            <div className="flex items-center gap-2">
+                              <span>{s.full_name}</span>
+                              {s.zzp && (
+                                <Badge variant="outline" className="text-[10px] px-1 py-0 h-4 gap-0.5">
+                                  <Building2 className="h-2.5 w-2.5" />
+                                  ZZP
+                                </Badge>
+                              )}
+                            </div>
+                          </SelectItem>
                         ))}
                       </SelectContent>
                     </Select>
@@ -2188,7 +2213,7 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
           {pendingEntryIndex !== null && entries[pendingEntryIndex] && (
             <div className="space-y-4 max-h-[60vh] overflow-y-auto">
               <div className="bg-muted p-4 rounded-lg space-y-2">
-                <div className="flex justify-between">
+                <div className="flex justify-between items-center">
                   <span className="font-semibold">Medewerker:</span>
                   <span>
                     {staff.find(s => s.id === entries[pendingEntryIndex].staff_id)?.full_name || 'Onbekend'}
@@ -2200,6 +2225,23 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
                     {functions.find(f => f.id === entries[pendingEntryIndex].function_id)?.label || 'Onbekend'}
                   </span>
                 </div>
+                {staff.find(s => s.id === entries[pendingEntryIndex].staff_id)?.zzp && (
+                  <div className="flex items-center gap-2 pt-2 border-t">
+                    <Checkbox
+                      id="zzp-indicator"
+                      checked={true}
+                      disabled
+                      className="data-[state=checked]:bg-blue-600 data-[state=checked]:border-blue-600"
+                    />
+                    <label
+                      htmlFor="zzp-indicator"
+                      className="text-sm font-medium flex items-center gap-1.5 cursor-default"
+                    >
+                      <Building2 className="h-4 w-4 text-blue-600" />
+                      Deze medewerker is een ZZP'er
+                    </label>
+                  </div>
+                )}
               </div>
 
               <div className="space-y-3">

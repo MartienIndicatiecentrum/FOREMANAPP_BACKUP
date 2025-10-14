@@ -11,6 +11,8 @@ import TimesheetOverview from '@/components/office/TimesheetOverview';
 import WeeklyStatementGenerator from '@/components/office/WeeklyStatementGenerator';
 import WeeklyStatementList from '@/components/office/WeeklyStatementList';
 import ZZPInvoiceManagement from '@/components/office/ZZPInvoiceManagement';
+import StaffManagement from '@/components/office/StaffManagement';
+import AppGuideDialog from '@/components/ui/app-guide-dialog';
 
 const Office = () => {
   const { signOut, user } = useAuth();
@@ -39,6 +41,7 @@ const Office = () => {
             </div>
           </div>
           <div className="flex items-center gap-2">
+            <AppGuideDialog variant="office" onNavigate={setActiveTab} />
             <Button
               variant="outline"
               size="sm"
@@ -155,9 +158,7 @@ const Office = () => {
                 <CardDescription>Beheer medewerkers en zzp'ers</CardDescription>
               </CardHeader>
               <CardContent>
-                <p className="text-muted-foreground text-center py-8">
-                  Personeelsbeheer wordt geïmplementeerd in fase 2
-                </p>
+                <StaffManagement />
               </CardContent>
             </Card>
           </TabsContent>

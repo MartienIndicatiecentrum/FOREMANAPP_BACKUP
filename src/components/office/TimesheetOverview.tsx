@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Calendar, MapPin, Users, Wrench, Check, Euro, RefreshCw } from 'lucide-react';
+import { Calendar, MapPin, Users, Wrench, Check, Euro, RefreshCw, Building2 } from 'lucide-react';
 import { format } from 'date-fns';
 import { nl } from 'date-fns/locale';
 import { useToast } from '@/hooks/use-toast';
@@ -18,7 +18,11 @@ import { supabase } from '@/integrations/supabase/client';
 import type { TimesheetWithDetails, TimesheetStatus } from '@/lib/types';
 
 interface TimesheetEntry {
-  staff: { full_name: string };
+  staff: {
+    full_name: string;
+    zzp?: string | null;
+    zzp_company_name?: string | null;
+  };
   function: { label: string; id: string };
   hours_decimal: number;
   rate_hour?: number;
@@ -95,7 +99,7 @@ const TimesheetOverview = () => {
             staff_id,
             function_id,
             hours_decimal,
-            staff(full_name),
+            staff(full_name, zzp, zzp_company_name),
             function:functions(id, label)
           ),
           machine_usage!machine_usage_timesheet_id_fkey(
@@ -160,7 +164,11 @@ const TimesheetOverview = () => {
                 const functionData = entry.function;
 
                 const processedEntry: TimesheetEntry = {
-                  staff: { full_name: staffData?.full_name || 'Onbekend' },
+                  staff: {
+                    full_name: staffData?.full_name || 'Onbekend',
+                    zzp: staffData?.zzp || null,
+                    zzp_company_name: staffData?.zzp_company_name || null,
+                  },
                   function: {
                     id: functionData?.id || '',
                     label: functionData?.label || 'Onbekend',
@@ -421,7 +429,15 @@ const TimesheetOverview = () => {
                   {timesheet.timesheet_entries.map((entry, idx) => (
                     <div key={idx} className="flex justify-between items-start gap-2">
                       <div className="text-xs flex-1">
-                        <span className="font-medium">{entry.staff.full_name}</span>
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-medium">{entry.staff.full_name}</span>
+                          {entry.staff.zzp && (
+                            <Badge variant="outline" className="text-[10px] px-1 py-0 h-4 gap-0.5">
+                              <Building2 className="h-2.5 w-2.5" />
+                              ZZP
+                            </Badge>
+                          )}
+                        </div>
                         <span className="text-muted-foreground"> - {entry.function.label}</span>
                         <span className="text-muted-foreground"> ({entry.hours_decimal}u)</span>
                       </div>
