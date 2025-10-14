@@ -164,12 +164,15 @@ const OfficeDashboard = ({ onNavigate }: { onNavigate: (tab: string) => void }) 
 
       {/* Stats Grid */}
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-        <Card className="hover:shadow-lg transition-shadow">
+        <Card
+          className="hover:shadow-lg transition-all cursor-pointer hover:border-primary/50 group"
+          onClick={() => onNavigate('timesheets')}
+        >
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
             <CardTitle className="text-sm font-medium">
               Ingediende Dagstaten
             </CardTitle>
-            <CheckCircle2 className="h-4 w-4 text-green-600" />
+            <CheckCircle2 className="h-4 w-4 text-green-600 group-hover:scale-110 transition-transform" />
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold">{stats.submittedTimesheets}</div>
@@ -179,12 +182,15 @@ const OfficeDashboard = ({ onNavigate }: { onNavigate: (tab: string) => void }) 
           </CardContent>
         </Card>
 
-        <Card className="hover:shadow-lg transition-shadow">
+        <Card
+          className="hover:shadow-lg transition-all cursor-pointer hover:border-primary/50 group"
+          onClick={() => onNavigate('timesheets')}
+        >
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
             <CardTitle className="text-sm font-medium">
               Concept Dagstaten
             </CardTitle>
-            <Clock className="h-4 w-4 text-orange-600" />
+            <Clock className="h-4 w-4 text-orange-600 group-hover:scale-110 transition-transform" />
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold">{stats.pendingTimesheets}</div>
@@ -194,12 +200,15 @@ const OfficeDashboard = ({ onNavigate }: { onNavigate: (tab: string) => void }) 
           </CardContent>
         </Card>
 
-        <Card className="hover:shadow-lg transition-shadow">
+        <Card
+          className="hover:shadow-lg transition-all cursor-pointer hover:border-primary/50 group"
+          onClick={() => onNavigate('statements')}
+        >
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
             <CardTitle className="text-sm font-medium">
               Concept Afrekenstaten
             </CardTitle>
-            <Receipt className="h-4 w-4 text-blue-600" />
+            <Receipt className="h-4 w-4 text-blue-600 group-hover:scale-110 transition-transform" />
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold">{stats.draftStatements}</div>
@@ -209,12 +218,15 @@ const OfficeDashboard = ({ onNavigate }: { onNavigate: (tab: string) => void }) 
           </CardContent>
         </Card>
 
-        <Card className="hover:shadow-lg transition-shadow">
+        <Card
+          className="hover:shadow-lg transition-all cursor-pointer hover:border-primary/50 group"
+          onClick={() => onNavigate('staff')}
+        >
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
             <CardTitle className="text-sm font-medium">
               Actief Personeel
             </CardTitle>
-            <Users className="h-4 w-4 text-purple-600" />
+            <Users className="h-4 w-4 text-purple-600 group-hover:scale-110 transition-transform" />
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold">{stats.totalStaff}</div>
@@ -224,12 +236,15 @@ const OfficeDashboard = ({ onNavigate }: { onNavigate: (tab: string) => void }) 
           </CardContent>
         </Card>
 
-        <Card className="hover:shadow-lg transition-shadow">
+        <Card
+          className="hover:shadow-lg transition-all cursor-pointer hover:border-primary/50 group"
+          onClick={() => onNavigate('timesheets')}
+        >
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
             <CardTitle className="text-sm font-medium">
               Actieve Projecten
             </CardTitle>
-            <FileText className="h-4 w-4 text-indigo-600" />
+            <FileText className="h-4 w-4 text-indigo-600 group-hover:scale-110 transition-transform" />
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold">{stats.activeProjects}</div>
@@ -239,12 +254,15 @@ const OfficeDashboard = ({ onNavigate }: { onNavigate: (tab: string) => void }) 
           </CardContent>
         </Card>
 
-        <Card className="hover:shadow-lg transition-shadow">
+        <Card
+          className="hover:shadow-lg transition-all cursor-pointer hover:border-primary/50 group"
+          onClick={() => onNavigate('zzp')}
+        >
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
             <CardTitle className="text-sm font-medium">
               ZZP Facturen
             </CardTitle>
-            <Wallet className="h-4 w-4 text-yellow-600" />
+            <Wallet className="h-4 w-4 text-yellow-600 group-hover:scale-110 transition-transform" />
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold">{stats.pendingZZPInvoices}</div>
@@ -298,19 +316,27 @@ const OfficeDashboard = ({ onNavigate }: { onNavigate: (tab: string) => void }) 
           <CardContent>
             <ul className="space-y-2 text-sm">
               {stats.submittedTimesheets > 0 && (
-                <li className="flex items-center gap-2">
-                  <div className="h-1.5 w-1.5 rounded-full bg-orange-600" />
+                <li
+                  className="flex items-center gap-2 cursor-pointer hover:text-primary transition-colors group/alert p-2 rounded-md hover:bg-orange-100 dark:hover:bg-orange-900/20"
+                  onClick={() => onNavigate('timesheets')}
+                >
+                  <div className="h-1.5 w-1.5 rounded-full bg-orange-600 group-hover/alert:bg-primary" />
                   <span>
                     Er zijn <strong>{stats.submittedTimesheets}</strong> ingediende dagstaten die verwerkt kunnen worden
                   </span>
+                  <ArrowRight className="h-4 w-4 ml-auto opacity-0 group-hover/alert:opacity-100 transition-opacity" />
                 </li>
               )}
               {stats.draftStatements > 0 && (
-                <li className="flex items-center gap-2">
-                  <div className="h-1.5 w-1.5 rounded-full bg-orange-600" />
+                <li
+                  className="flex items-center gap-2 cursor-pointer hover:text-primary transition-colors group/alert p-2 rounded-md hover:bg-orange-100 dark:hover:bg-orange-900/20"
+                  onClick={() => onNavigate('statements')}
+                >
+                  <div className="h-1.5 w-1.5 rounded-full bg-orange-600 group-hover/alert:bg-primary" />
                   <span>
                     Er zijn <strong>{stats.draftStatements}</strong> concept afrekenstaten die goedgekeurd kunnen worden
                   </span>
+                  <ArrowRight className="h-4 w-4 ml-auto opacity-0 group-hover/alert:opacity-100 transition-opacity" />
                 </li>
               )}
             </ul>

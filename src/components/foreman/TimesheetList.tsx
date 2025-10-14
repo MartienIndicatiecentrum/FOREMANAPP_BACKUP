@@ -95,37 +95,10 @@ const TimesheetList = ({ onEdit }: TimesheetListProps) => {
         return;
       }
 
+      // Fetch timesheets WITHOUT embedding to avoid FK ambiguity
       const { data, error } = await supabase
         .from('timesheets')
-        .select(`
-          id,
-          date,
-          status,
-          notes,
-          location:locations(
-            name,
-            project:projects(
-              name,
-              client:clients(name)
-            )
-          ),
-          timesheet_entries!timesheet_entries_timesheet_id_fkey(
-            staff:staff(full_name),
-            function:functions(label),
-            hours_decimal,
-            machine_usage:machine_usage!machine_usage_timesheet_entry_id_fkey(
-              machine:machines(name),
-              qty_hours,
-              qty_days
-            )
-          ),
-          machine_usage!machine_usage_timesheet_id_fkey(
-            machine:machines(name),
-            qty_hours,
-            qty_days,
-            timesheet_entry_id
-          )
-        `)
+        .select('id, date, status, notes, location_id')
         .eq('foreman_id', staffRecord.id)
         .order('date', { ascending: false })
         .limit(20);
@@ -140,7 +113,148 @@ const TimesheetList = ({ onEdit }: TimesheetListProps) => {
         });
         throw error;
       }
-      setTimesheets(data as any || []);
+
+      if (!data || data.length === 0) {
+        setTimesheets([]);
+        return;
+      }
+
+      const timesheetIds = data.map(t => t.id);
+      const locationIds = [...new Set(data.map(t => t.location_id))];
+
+      // Fetch timesheet entries separately
+      const { data: entries, error: entriesError } = await supabase
+        .from('timesheet_entries')
+        .select('id, timesheet_id, staff_id, function_id, hours_decimal')
+        .in('timesheet_id', timesheetIds);
+
+      if (entriesError) throw entriesError;
+
+      // Fetch machine usage separately
+      const { data: machines, error: machinesError } = await supabase
+        .from('machine_usage')
+        .select('id, timesheet_id, machine_id, qty_hours, qty_days, timesheet_entry_id')
+        .in('timesheet_id', timesheetIds);
+
+      if (machinesError) throw machinesError;
+
+      // Fetch locations
+      const { data: locations, error: locationsError } = await supabase
+        .from('locations')
+        .select('id, name, project_id')
+        .in('id', locationIds);
+
+      if (locationsError) throw locationsError;
+
+      // Fetch projects
+      const projectIds = [...new Set(locations?.map(l => l.project_id) || [])];
+      const { data: projects, error: projectsError } = await supabase
+        .from('projects')
+        .select('id, name, client_id')
+        .in('id', projectIds);
+
+      if (projectsError) throw projectsError;
+
+      // Fetch clients
+      const clientIds = [...new Set(projects?.map(p => p.client_id) || [])];
+      const { data: clients, error: clientsError } = await supabase
+        .from('clients')
+        .select('id, name')
+        .in('id', clientIds);
+
+      if (clientsError) throw clientsError;
+
+      // Fetch staff
+      const staffIds = [...new Set(entries?.map(e => e.staff_id) || [])];
+      const { data: staffData, error: staffDataError } = await supabase
+        .from('staff')
+        .select('id, full_name')
+        .in('id', staffIds);
+
+      if (staffDataError) throw staffDataError;
+
+      // Fetch functions
+      const functionIds = [...new Set(entries?.map(e => e.function_id) || [])];
+      const { data: functions, error: functionsError } = await supabase
+        .from('functions')
+        .select('id, label')
+        .in('id', functionIds);
+
+      if (functionsError) throw functionsError;
+
+      // Fetch machines
+      const machineIds = [...new Set(machines?.map(m => m.machine_id) || [])];
+      const { data: machineData, error: machineError } = await supabase
+        .from('machines')
+        .select('id, name')
+        .in('id', machineIds);
+
+      if (machineError) throw machineError;
+
+      // Create lookup maps
+      const locationMap = new Map(locations?.map(l => [l.id, l]) || []);
+      const projectMap = new Map(projects?.map(p => [p.id, p]) || []);
+      const clientMap = new Map(clients?.map(c => [c.id, c]) || []);
+      const staffMap = new Map(staffData?.map(s => [s.id, s]) || []);
+      const functionMap = new Map(functions?.map(f => [f.id, f]) || []);
+      const machineMap = new Map(machineData?.map(m => [m.id, m]) || []);
+
+      // Manually join the data
+      const timesheetsWithData = data.map(timesheet => {
+        const location = locationMap.get(timesheet.location_id);
+        const project = location ? projectMap.get(location.project_id) : null;
+        const client = project ? clientMap.get(project.client_id) : null;
+
+        const timesheetEntries = entries?.filter(e => e.timesheet_id === timesheet.id) || [];
+        const timesheetMachines = machines?.filter(m => m.timesheet_id === timesheet.id) || [];
+
+        return {
+          id: timesheet.id,
+          date: timesheet.date,
+          status: timesheet.status,
+          notes: timesheet.notes,
+          location: {
+            name: location?.name || 'Onbekend',
+            project: {
+              name: project?.name || 'Onbekend',
+              client: {
+                name: client?.name || 'Onbekend',
+              },
+            },
+          },
+          timesheet_entries: timesheetEntries.map(entry => {
+            const entryMachines = timesheetMachines.filter(m => m.timesheet_entry_id === entry.id);
+            return {
+              staff: {
+                full_name: staffMap.get(entry.staff_id)?.full_name || 'Onbekend',
+              },
+              function: {
+                label: functionMap.get(entry.function_id)?.label || 'Onbekend',
+              },
+              hours_decimal: entry.hours_decimal,
+              machine_usage: entryMachines.map(m => ({
+                machine: {
+                  name: machineMap.get(m.machine_id)?.name || 'Onbekend',
+                },
+                qty_hours: m.qty_hours,
+                qty_days: m.qty_days,
+              })),
+            };
+          }),
+          machine_usage: timesheetMachines
+            .filter(m => !m.timesheet_entry_id)
+            .map(m => ({
+              machine: {
+                name: machineMap.get(m.machine_id)?.name || 'Onbekend',
+              },
+              qty_hours: m.qty_hours,
+              qty_days: m.qty_days,
+              timesheet_entry_id: null,
+            })),
+        };
+      });
+
+      setTimesheets(timesheetsWithData as any);
     } catch (error: any) {
       console.error('Error fetching timesheets:', error);
       toast({

@@ -40,7 +40,7 @@ export async function fetchForemanTimesheets(limit = 100): Promise<TimesheetWith
     .from('timesheets')
     .select(`
       *,
-      foreman:staff!timesheets_foreman_id_fkey(id, full_name, email),
+      foreman:staff(id, full_name, email),
       location:locations(
         id,
         name,
@@ -77,7 +77,7 @@ export async function getTimesheetDetail(timesheetId: string): Promise<Timesheet
     .from('timesheets')
     .select(`
       *,
-      foreman:staff!timesheets_foreman_id_fkey(id, full_name, email, phone),
+      foreman:staff(id, full_name, email, phone),
       location:locations(
         id,
         name,
@@ -124,7 +124,7 @@ export async function searchTimesheets(
     .from('timesheets')
     .select(`
       *,
-      foreman:staff!timesheets_foreman_id_fkey(id, full_name),
+      foreman:staff(id, full_name),
       location:locations(
         id,
         name,

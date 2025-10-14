@@ -121,7 +121,7 @@ const TimesheetDetail = ({ timesheetId, onBack, onEdit }: TimesheetDetailProps) 
               client:clients(name)
             )
           ),
-          timesheet_entries!timesheet_entries_timesheet_id_fkey(
+          timesheet_entries(
             id,
             staff:staff(full_name),
             function:functions(code, label),
@@ -131,7 +131,7 @@ const TimesheetDetail = ({ timesheetId, onBack, onEdit }: TimesheetDetailProps) 
             overtime_enabled,
             overtime_day,
             overtime_hours,
-            machine_usage:machine_usage!machine_usage_timesheet_entry_id_fkey(
+            machine_usage(
               id,
               machine:machines(name, unit),
               qty_hours,
@@ -139,7 +139,7 @@ const TimesheetDetail = ({ timesheetId, onBack, onEdit }: TimesheetDetailProps) 
               notes
             )
           ),
-          machine_usage!machine_usage_timesheet_id_fkey(
+          machine_usage(
             id,
             machine:machines(name, unit),
             qty_hours,

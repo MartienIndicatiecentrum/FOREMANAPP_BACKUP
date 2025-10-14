@@ -8,6 +8,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Calendar, ClipboardList, LogOut, Building2 } from 'lucide-react';
 import TimesheetForm from '@/components/foreman/TimesheetForm';
 import TimesheetList from '@/components/foreman/TimesheetList';
+import AppGuideDialog from '@/components/ui/app-guide-dialog';
 
 const Foreman = () => {
   const { signOut, user, userRole } = useAuth();
@@ -86,6 +87,7 @@ const Foreman = () => {
             </div>
           </div>
           <div className="flex items-center gap-2">
+            <AppGuideDialog variant="foreman" onNavigate={setActiveTab} />
             {isOfficeUser && (
               <Button
                 variant="outline"

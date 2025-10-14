@@ -633,3 +633,5 @@ npm run test:accessibility
 **Laatste update**: 2025-01-10  
 **Document versie**: 2.0.0  
 **Status**: ✅ Production Ready
+
+

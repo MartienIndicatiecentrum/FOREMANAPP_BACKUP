@@ -10,6 +10,7 @@ import { LoadingState } from '@/components/ui/loading-state';
 import { EmptyState } from '@/components/ui/empty-state';
 import { ErrorState } from '@/components/ui/error-state';
 import { supabase } from '@/integrations/supabase/client';
+import WeeklyStatementDetail from './WeeklyStatementDetail';
 
 interface WeeklyStatement {
   id: string;
@@ -39,6 +40,8 @@ const WeeklyStatementList = () => {
   const [statements, setStatements] = useState<WeeklyStatement[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [selectedStatementId, setSelectedStatementId] = useState<string | null>(null);
+  const [detailDialogOpen, setDetailDialogOpen] = useState(false);
 
   useEffect(() => {
     fetchStatements();
@@ -237,7 +240,14 @@ const WeeklyStatementList = () => {
 
             {/* Actions */}
             <div className="mt-4 pt-3 border-t flex items-center justify-end gap-2">
-              <Button variant="outline" size="sm">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setSelectedStatementId(statement.id);
+                  setDetailDialogOpen(true);
+                }}
+              >
                 <Eye className="h-4 w-4 mr-1" aria-hidden="true" />
                 Details
               </Button>
@@ -245,6 +255,19 @@ const WeeklyStatementList = () => {
           </CardContent>
         </Card>
       ))}
+
+      {/* Detail Dialog */}
+      {selectedStatementId && (
+        <WeeklyStatementDetail
+          statementId={selectedStatementId}
+          open={detailDialogOpen}
+          onOpenChange={setDetailDialogOpen}
+          onApproved={() => {
+            // Refresh the list after approval
+            fetchStatements();
+          }}
+        />
+      )}
     </div>
   );
 };

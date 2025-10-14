@@ -63,24 +63,27 @@ const WeeklyStatementGenerator = ({ onSuccess }: WeeklyStatementGeneratorProps) 
   };
 
   const calculateWeekDates = (year: number, week: number) => {
-    // Create a date for the first day of the year
-    const firstDayOfYear = new Date(year, 0, 1);
+    // Use date-fns to calculate week dates consistently with SQL
+    // Create a date in the middle of the target week to ensure correct year
+    const jan4 = new Date(year, 0, 4); // January 4th is always in week 1
 
-    // Calculate the first Monday of the year
-    const daysToMonday = (8 - firstDayOfYear.getDay()) % 7;
-    const firstMonday = new Date(year, 0, 1 + daysToMonday);
+    // Calculate days from week 1 to target week
+    const daysFromWeek1 = (week - 1) * 7;
 
-    // Calculate the start of the target week
-    const weekStart = new Date(firstMonday);
-    weekStart.setDate(firstMonday.getDate() + (week - 1) * 7);
+    // Get the Monday of week 1
+    const week1Monday = startOfWeek(jan4, { weekStartsOn: 1, locale: nl });
 
-    // Calculate the end of the week (Sunday)
-    const weekEnd = new Date(weekStart);
-    weekEnd.setDate(weekStart.getDate() + 6);
+    // Calculate the Monday of target week
+    const targetMonday = new Date(week1Monday);
+    targetMonday.setDate(week1Monday.getDate() + daysFromWeek1);
+
+    // Calculate Sunday (end of week)
+    const targetSunday = new Date(targetMonday);
+    targetSunday.setDate(targetMonday.getDate() + 6);
 
     return {
-      weekStart: format(weekStart, 'yyyy-MM-dd'),
-      weekEnd: format(weekEnd, 'yyyy-MM-dd'),
+      weekStart: format(targetMonday, 'yyyy-MM-dd'),
+      weekEnd: format(targetSunday, 'yyyy-MM-dd'),
     };
   };
 
@@ -102,6 +105,14 @@ const WeeklyStatementGenerator = ({ onSuccess }: WeeklyStatementGeneratorProps) 
       // Calculate week dates
       const { weekStart, weekEnd } = calculateWeekDates(yearNum, weekNum);
 
+      // Debug: Log calculated dates
+      console.log('📅 Week calculation:', {
+        weekNumber: weekNum,
+        year: yearNum,
+        calculatedStart: weekStart,
+        calculatedEnd: weekEnd,
+      });
+
       // Check if statement already exists
       const { data: existing } = await supabase
         .from('weekly_statements')
@@ -120,35 +131,30 @@ const WeeklyStatementGenerator = ({ onSuccess }: WeeklyStatementGeneratorProps) 
         return;
       }
 
-      // Fetch all locked timesheets for this project and week
+      // Fetch locations for this project
+      const { data: locations, error: locationsError } = await supabase
+        .from('locations')
+        .select('id')
+        .eq('project_id', projectId);
+
+      if (locationsError) throw locationsError;
+
+      const locationIds = locations?.map(l => l.id) || [];
+
+      if (locationIds.length === 0) {
+        toast({
+          title: 'Geen locaties gevonden',
+          description: 'Dit project heeft geen locaties',
+          variant: 'destructive',
+        });
+        return;
+      }
+
+      // Fetch locked timesheets WITHOUT embedding to avoid FK ambiguity
       const { data: timesheets, error: timesheetsError } = await supabase
         .from('timesheets')
-        .select(`
-          id,
-          date,
-          location_id,
-          timesheet_entries!timesheet_entries_timesheet_id_fkey(
-            id,
-            staff_id,
-            function_id,
-            hours_decimal,
-            staff(full_name),
-            function:functions(id, label)
-          ),
-          machine_usage!machine_usage_timesheet_id_fkey(
-            id,
-            machine_id,
-            qty_hours,
-            qty_days,
-            machine:machines(id, name)
-          ),
-          location:locations!inner(
-            id,
-            name,
-            project_id
-          )
-        `)
-        .eq('location.project_id', projectId)
+        .select('id, date, location_id')
+        .in('location_id', locationIds)
         .gte('date', weekStart)
         .lte('date', weekEnd)
         .eq('status', 'LOCKED');
@@ -164,13 +170,38 @@ const WeeklyStatementGenerator = ({ onSuccess }: WeeklyStatementGeneratorProps) 
         return;
       }
 
+      const timesheetIds = timesheets.map(t => t.id);
+
+      // Fetch timesheet entries separately
+      const { data: entries, error: entriesError } = await supabase
+        .from('timesheet_entries')
+        .select('id, timesheet_id, staff_id, function_id, hours_decimal')
+        .in('timesheet_id', timesheetIds);
+
+      if (entriesError) throw entriesError;
+
+      // Fetch machine usage separately
+      const { data: machines, error: machinesError } = await supabase
+        .from('machine_usage')
+        .select('id, timesheet_id, machine_id, qty_hours, qty_days')
+        .in('timesheet_id', timesheetIds);
+
+      if (machinesError) throw machinesError;
+
+      // Organize data by timesheet
+      const timesheetsWithData = timesheets.map(timesheet => ({
+        ...timesheet,
+        timesheet_entries: entries?.filter(e => e.timesheet_id === timesheet.id) || [],
+        machine_usage: machines?.filter(m => m.timesheet_id === timesheet.id) || [],
+      }));
+
       // Calculate totals
       let totalHours = 0;
       let totalStaffCosts = 0;
       let totalMachineCosts = 0;
 
       // Process timesheet entries
-      for (const timesheet of timesheets) {
+      for (const timesheet of timesheetsWithData) {
         if (timesheet.timesheet_entries && Array.isArray(timesheet.timesheet_entries)) {
           for (const entry of timesheet.timesheet_entries) {
             totalHours += entry.hours_decimal || 0;
@@ -178,10 +209,12 @@ const WeeklyStatementGenerator = ({ onSuccess }: WeeklyStatementGeneratorProps) 
             // Fetch rate for this function
             if (entry.function_id) {
               try {
+                // Find the original timesheet to get the date
+                const originalTimesheet = timesheets.find(t => t.id === timesheet.id);
                 const { data: rate } = await supabase.rpc('get_function_rate', {
                   _function_id: entry.function_id,
                   _project_id: projectId,
-                  _rate_date: timesheet.date,
+                  _rate_date: originalTimesheet?.date,
                 });
 
                 if (rate) {
@@ -199,10 +232,12 @@ const WeeklyStatementGenerator = ({ onSuccess }: WeeklyStatementGeneratorProps) 
           for (const usage of timesheet.machine_usage) {
             if (usage.machine_id) {
               try {
+                // Find the original timesheet to get the date
+                const originalTimesheet = timesheets.find(t => t.id === timesheet.id);
                 const { data: rates } = await supabase.rpc('get_machine_rate', {
                   _machine_id: usage.machine_id,
                   _project_id: projectId,
-                  _rate_date: timesheet.date,
+                  _rate_date: originalTimesheet?.date,
                 });
 
                 if (rates && rates.length > 0) {
