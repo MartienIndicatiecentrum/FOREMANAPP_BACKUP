@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '@/hooks/useAuth';
 import { supabase } from '@/integrations/supabase/client';
@@ -16,6 +16,7 @@ const Foreman = () => {
   const [activeTab, setActiveTab] = useState('new');
   const [profile, setProfile] = useState<any>(null);
   const [editingTimesheetId, setEditingTimesheetId] = useState<string | null>(null);
+  const isProgrammaticSwitch = useRef(false);
 
   // Check if user is from office (testing mode)
   const isOfficeUser = userRole === 'OFFICE' || userRole === 'ADMIN';
@@ -41,21 +42,25 @@ const Foreman = () => {
   };
 
   const handleEdit = (timesheetId: string) => {
+    isProgrammaticSwitch.current = true;
     setEditingTimesheetId(timesheetId);
     setActiveTab('new');
   };
 
   const handleFormSuccess = () => {
     setEditingTimesheetId(null);
+    isProgrammaticSwitch.current = true;
     setActiveTab('history');
   };
 
   const handleTabChange = (value: string) => {
     setActiveTab(value);
-    // Reset editing ID when switching to "new" tab to ensure clean form
-    if (value === 'new') {
+    // If this is a manual tab switch (not programmatic), reset editing ID
+    if (!isProgrammaticSwitch.current && value === 'new') {
       setEditingTimesheetId(null);
     }
+    // Reset the flag for next time
+    isProgrammaticSwitch.current = false;
   };
 
   return (

@@ -53,33 +53,43 @@ const OfficeDashboard = ({ onNavigate }: { onNavigate: (tab: string) => void }) 
     try {
       setLoading(true);
 
-      // Fetch timesheet counts
-      const { count: submittedCount } = await supabase
-        .from('v_timesheets')
-        .select('*', { count: 'exact', head: true })
-        .eq('status', 'SUBMITTED');
+      // Execute all queries in parallel for faster loading
+      const [
+        { count: submittedCount },
+        { count: draftCount },
+        { count: statementsCount },
+        { count: staffCount },
+        { count: projectsCount }
+      ] = await Promise.all([
+        // Fetch submitted timesheets count
+        supabase
+          .from('v_timesheets')
+          .select('*', { count: 'exact', head: true })
+          .eq('status', 'SUBMITTED'),
 
-      const { count: draftCount } = await supabase
-        .from('v_timesheets')
-        .select('*', { count: 'exact', head: true })
-        .eq('status', 'DRAFT');
+        // Fetch draft timesheets count
+        supabase
+          .from('v_timesheets')
+          .select('*', { count: 'exact', head: true })
+          .eq('status', 'DRAFT'),
 
-      // Fetch weekly statements count
-      const { count: statementsCount } = await supabase
-        .from('v_weekly_statements')
-        .select('*', { count: 'exact', head: true })
-        .eq('status', 'DRAFT');
+        // Fetch draft weekly statements count
+        supabase
+          .from('v_weekly_statements')
+          .select('*', { count: 'exact', head: true })
+          .eq('status', 'DRAFT'),
 
-      // Fetch staff count
-      const { count: staffCount } = await supabase
-        .from('staff')
-        .select('*', { count: 'exact', head: true })
-        .eq('is_active', true);
+        // Fetch active staff count
+        supabase
+          .from('staff')
+          .select('*', { count: 'exact', head: true })
+          .eq('is_active', true),
 
-      // Fetch active projects count
-      const { count: projectsCount } = await supabase
-        .from('projects')
-        .select('*', { count: 'exact', head: true });
+        // Fetch active projects count
+        supabase
+          .from('projects')
+          .select('*', { count: 'exact', head: true })
+      ]);
 
       setStats({
         pendingTimesheets: draftCount || 0,

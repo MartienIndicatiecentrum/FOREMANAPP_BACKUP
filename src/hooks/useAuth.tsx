@@ -2,6 +2,14 @@ import { useState, useEffect, createContext, useContext } from 'react';
 import { User, Session } from '@supabase/supabase-js';
 import { supabase } from '@/integrations/supabase/client';
 import { useToast } from '@/hooks/use-toast';
+import {
+  isLockedOut,
+  recordFailedAttempt,
+  recordSuccessfulLogin,
+  formatLockoutTime,
+} from '@/lib/rate-limiter';
+import { getSessionMonitor, destroySessionMonitor } from '@/lib/session-monitor';
+import { SessionTimeoutDialog } from '@/components/ui/session-timeout-dialog';
 
 interface AuthContextType {
   user: User | null;
@@ -20,45 +28,107 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   const [session, setSession] = useState<Session | null>(null);
   const [userRole, setUserRole] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [showTimeoutWarning, setShowTimeoutWarning] = useState(false);
+  const [timeoutCountdown, setTimeoutCountdown] = useState(0);
   const { toast } = useToast();
 
   useEffect(() => {
+    let isInitialLoad = true;
+
     // Set up auth state listener
     const { data: { subscription } } = supabase.auth.onAuthStateChange(
-      (event, session) => {
+      async (event, session) => {
+        // Skip the initial SIGNED_IN event to avoid duplicate calls
+        if (isInitialLoad && event === 'SIGNED_IN') {
+          return;
+        }
+
         setSession(session);
         setUser(session?.user ?? null);
-        
+
         if (session?.user) {
-          // Fetch user role after state update
-          setTimeout(() => {
-            fetchUserRole(session.user.id);
-          }, 0);
+          // Fetch user role immediately without setTimeout
+          await fetchUserRole(session.user.id);
+
+          // Start session monitoring for logged-in users
+          startSessionMonitoring();
         } else {
           setUserRole(null);
+          // Stop session monitoring when logged out
+          stopSessionMonitoring();
         }
       }
     );
 
-    // Check for existing session
-    supabase.auth.getSession().then(({ data: { session } }) => {
+    // Check for existing session (only runs once on mount)
+    supabase.auth.getSession().then(async ({ data: { session } }) => {
       setSession(session);
       setUser(session?.user ?? null);
       if (session?.user) {
-        fetchUserRole(session.user.id);
+        await fetchUserRole(session.user.id);
+        startSessionMonitoring();
       }
       setLoading(false);
+      isInitialLoad = false;
     });
 
-    return () => subscription.unsubscribe();
+    return () => {
+      subscription.unsubscribe();
+      stopSessionMonitoring();
+    };
   }, []);
+
+  const startSessionMonitoring = () => {
+    const monitor = getSessionMonitor({
+      idleTimeout: 30 * 60 * 1000, // 30 minutes idle
+      warningTime: 5 * 60 * 1000, // 5 minute warning
+      checkInterval: 60 * 1000, // Check every minute
+    });
+
+    // Handle idle timeout - automatically logout
+    monitor.onIdle(() => {
+      toast({
+        title: 'Sessie verlopen',
+        description: 'Je bent automatisch uitgelogd vanwege inactiviteit.',
+        variant: 'destructive',
+      });
+      signOut();
+    });
+
+    // Handle warning - show dialog
+    monitor.onWarning((timeRemaining) => {
+      setTimeoutCountdown(timeRemaining);
+      setShowTimeoutWarning(true);
+    });
+
+    // Handle activity - hide warning
+    monitor.onActivity(() => {
+      setShowTimeoutWarning(false);
+    });
+
+    monitor.start();
+  };
+
+  const stopSessionMonitoring = () => {
+    destroySessionMonitor();
+    setShowTimeoutWarning(false);
+  };
+
+  const handleContinueSession = () => {
+    setShowTimeoutWarning(false);
+    const monitor = getSessionMonitor();
+    monitor.resetActivity();
+  };
 
   const fetchUserRole = async (userId: string) => {
     try {
+      // Optimized query: only fetch first matching role, ordered by priority
       const { data, error } = await supabase
         .from('user_roles')
         .select('role')
-        .eq('user_id', userId);
+        .eq('user_id', userId)
+        .order('role', { ascending: true }) // ADMIN < FOREMAN < OFFICE alphabetically
+        .limit(3); // Maximum 3 roles per user
 
       if (error) throw error;
 
@@ -85,21 +155,61 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
 
   const signIn = async (email: string, password: string) => {
     try {
+      // Check if user is locked out due to too many failed attempts
+      const lockoutStatus = isLockedOut();
+      if (lockoutStatus.locked && lockoutStatus.remainingTime) {
+        const lockoutError = {
+          message: `Te veel mislukte inlogpogingen. Probeer het over ${formatLockoutTime(lockoutStatus.remainingTime)} opnieuw.`,
+          status: 429, // Too Many Requests
+        };
+
+        toast({
+          title: 'Account tijdelijk vergrendeld',
+          description: lockoutError.message,
+          variant: 'destructive',
+        });
+
+        return { error: lockoutError };
+      }
+
       const { error } = await supabase.auth.signInWithPassword({
         email,
         password,
       });
-      
+
       if (error) {
-        toast({
-          title: 'Login mislukt',
-          description: error.message,
-          variant: 'destructive',
-        });
+        // Record failed attempt and check if lockout should be triggered
+        const rateLimitResult = recordFailedAttempt();
+
+        if (rateLimitResult.shouldLockout) {
+          toast({
+            title: 'Account vergrendeld',
+            description: `Te veel mislukte inlogpogingen. Je account is voor 15 minuten vergrendeld.`,
+            variant: 'destructive',
+          });
+        } else {
+          const attemptsMessage = rateLimitResult.attemptsRemaining === 1
+            ? `Je hebt nog ${rateLimitResult.attemptsRemaining} poging over voordat je account wordt vergrendeld.`
+            : rateLimitResult.attemptsRemaining > 0
+            ? `Je hebt nog ${rateLimitResult.attemptsRemaining} pogingen over voordat je account wordt vergrendeld.`
+            : '';
+
+          toast({
+            title: 'Login mislukt',
+            description: error.message + (attemptsMessage ? ` ${attemptsMessage}` : ''),
+            variant: 'destructive',
+          });
+        }
+      } else {
+        // Successful login - reset rate limit
+        recordSuccessfulLogin();
       }
-      
+
       return { error };
     } catch (error: any) {
+      // Record failed attempt for network/unexpected errors
+      recordFailedAttempt();
+
       toast({
         title: 'Login mislukt',
         description: error.message,
@@ -111,10 +221,6 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
 
   const signUp = async (email: string, password: string, fullName: string) => {
     try {
-      console.log('SignUp attempt - Email:', email);
-      console.log('Supabase URL:', import.meta.env.VITE_SUPABASE_URL);
-      console.log('Supabase Key exists:', !!import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY);
-
       const redirectUrl = `${window.location.origin}/`;
 
       const { data, error } = await supabase.auth.signUp({
@@ -128,10 +234,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         },
       });
 
-      console.log('SignUp response - Data:', data, 'Error:', error);
-
       if (error) {
-        console.error('SignUp error details:', error);
         toast({
           title: 'Registratie mislukt',
           description: error.message,
@@ -147,7 +250,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
               role: 'FOREMAN'
             });
         } catch (roleError) {
-          console.log('Role assignment handled by trigger or already exists');
+          // Role assignment handled by trigger or already exists
         }
 
         toast({
@@ -158,13 +261,9 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
 
       return { error };
     } catch (error: any) {
-      console.error('SignUp catch block error:', error);
-      console.error('Error name:', error.name);
-      console.error('Error message:', error.message);
-      console.error('Error stack:', error.stack);
       toast({
         title: 'Registratie mislukt',
-        description: error.message || 'Network error - check console',
+        description: error.message || 'Er is een fout opgetreden',
         variant: 'destructive',
       });
       return { error };
@@ -173,14 +272,21 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
 
   const signOut = async () => {
     try {
+      // Stop session monitoring
+      stopSessionMonitoring();
+
+      // Clear all client-side data
       await supabase.auth.signOut();
+      localStorage.clear(); // Clear all localStorage data
       setUser(null);
       setSession(null);
       setUserRole(null);
+
       toast({
         title: 'Uitgelogd',
         description: 'Je bent succesvol uitgelogd.',
       });
+
       // Redirect to the main landing page after logout
       window.location.href = '/';
     } catch (error: any) {
@@ -205,6 +311,12 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       }}
     >
       {children}
+      <SessionTimeoutDialog
+        open={showTimeoutWarning}
+        timeRemaining={timeoutCountdown}
+        onContinue={handleContinueSession}
+        onLogout={signOut}
+      />
     </AuthContext.Provider>
   );
 };

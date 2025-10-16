@@ -87,3 +87,6 @@ supabase/.temp/
 
 # Generated PDFs (project-specific)
 *.pdf
+
+# Local Netlify folder
+.netlify

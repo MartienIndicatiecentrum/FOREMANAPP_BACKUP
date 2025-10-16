@@ -6,7 +6,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Loader2, Calendar, MapPin, Users, Wrench, Eye, Shield } from 'lucide-react';
+import { Loader2, Calendar, MapPin, Users, Wrench, Eye, Shield, Building2 } from 'lucide-react';
 import { format } from 'date-fns';
 import { nl } from 'date-fns/locale';
 import { useToast } from '@/hooks/use-toast';
@@ -41,9 +41,10 @@ interface Timesheet {
     };
   };
   timesheet_entries: Array<{
-    staff: { full_name: string };
+    staff: { full_name: string; zzp?: string };
     function: { label: string };
     hours_decimal: number;
+    zzp?: boolean;
     machine_usage: Array<{
       machine: { name: string };
       qty_hours: number;
@@ -125,7 +126,7 @@ const TimesheetList = ({ onEdit }: TimesheetListProps) => {
       // Fetch timesheet entries separately
       const { data: entries, error: entriesError } = await supabase
         .from('timesheet_entries')
-        .select('id, timesheet_id, staff_id, function_id, hours_decimal')
+        .select('id, timesheet_id, staff_id, function_id, hours_decimal, zzp')
         .in('timesheet_id', timesheetIds);
 
       if (entriesError) throw entriesError;
@@ -168,7 +169,7 @@ const TimesheetList = ({ onEdit }: TimesheetListProps) => {
       const staffIds = [...new Set(entries?.map(e => e.staff_id) || [])];
       const { data: staffData, error: staffDataError } = await supabase
         .from('staff')
-        .select('id, full_name')
+        .select('id, full_name, zzp')
         .in('id', staffIds);
 
       if (staffDataError) throw staffDataError;
@@ -224,14 +225,17 @@ const TimesheetList = ({ onEdit }: TimesheetListProps) => {
           },
           timesheet_entries: timesheetEntries.map(entry => {
             const entryMachines = timesheetMachines.filter(m => m.timesheet_entry_id === entry.id);
+            const staffInfo = staffMap.get(entry.staff_id);
             return {
               staff: {
-                full_name: staffMap.get(entry.staff_id)?.full_name || 'Onbekend',
+                full_name: staffInfo?.full_name || 'Onbekend',
+                zzp: staffInfo?.zzp,
               },
               function: {
                 label: functionMap.get(entry.function_id)?.label || 'Onbekend',
               },
               hours_decimal: entry.hours_decimal,
+              zzp: entry.zzp,
               machine_usage: entryMachines.map(m => ({
                 machine: {
                   name: machineMap.get(m.machine_id)?.name || 'Onbekend',
@@ -275,7 +279,7 @@ const TimesheetList = ({ onEdit }: TimesheetListProps) => {
       case 'SUBMITTED':
         return <Badge className="bg-success text-success-foreground">Opgeslagen</Badge>;
       case 'LOCKED':
-        return <Badge variant="outline">Vergrendeld</Badge>;
+        return <Badge variant="outline">Goedgekeurd</Badge>;
       default:
         return <Badge variant="secondary">{status}</Badge>;
     }
@@ -380,8 +384,14 @@ const TimesheetList = ({ onEdit }: TimesheetListProps) => {
                 <div className="space-y-2 pl-6">
                   {timesheet.timesheet_entries.map((entry, idx) => (
                     <div key={idx} className="border-l-2 border-primary/30 pl-3">
-                      <div className="text-xs font-medium">
-                        {entry.staff.full_name} - {entry.function.label} ({entry.hours_decimal}u)
+                      <div className="text-xs font-medium flex items-center gap-1.5">
+                        <span>{entry.staff.full_name} - {entry.function.label} ({entry.hours_decimal}u)</span>
+                        {(entry.zzp || entry.staff.zzp === 'true') && (
+                          <Badge variant="outline" className="text-[9px] px-1 py-0 h-4 gap-0.5">
+                            <Building2 className="h-2.5 w-2.5" />
+                            ZZP
+                          </Badge>
+                        )}
                       </div>
                       {entry.machine_usage && entry.machine_usage.length > 0 && (
                         <div className="mt-1 space-y-1">

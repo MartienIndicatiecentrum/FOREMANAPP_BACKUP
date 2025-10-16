@@ -21,6 +21,8 @@ export default tseslint.config(
       ...reactHooks.configs.recommended.rules,
       "react-refresh/only-export-components": ["warn", { allowConstantExport: true }],
       "@typescript-eslint/no-unused-vars": "off",
+      // Security: Prevent console statements in production code
+      "no-console": ["error", { allow: ["warn", "error"] }],
     },
   },
 );

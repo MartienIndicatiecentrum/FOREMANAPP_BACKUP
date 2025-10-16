@@ -1,9 +1,9 @@
 import { useState, useEffect } from 'react';
-import { Card, CardContent } from '@/components/ui/card';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Calendar, MapPin, Users, Wrench, Check, Euro, RefreshCw, Building2 } from 'lucide-react';
-import { format } from 'date-fns';
+import { Calendar, MapPin, Users, Wrench, Check, Euro, RefreshCw, Building2, ChevronDown, ChevronRight, ChevronUp, Receipt, CheckCheck } from 'lucide-react';
+import { format, getWeek, getYear } from 'date-fns';
 import { nl } from 'date-fns/locale';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/hooks/useAuth';
@@ -16,6 +16,24 @@ import {
 } from '@/lib/api';
 import { supabase } from '@/integrations/supabase/client';
 import type { TimesheetWithDetails, TimesheetStatus } from '@/lib/types';
+import TimesheetDetail from '@/components/foreman/TimesheetDetail';
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from '@/components/ui/collapsible';
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from '@/components/ui/tooltip';
+import {
+  Tabs,
+  TabsList,
+  TabsTrigger,
+  TabsContent,
+} from '@/components/ui/tabs';
 
 interface TimesheetEntry {
   staff: {
@@ -56,19 +74,39 @@ interface Timesheet {
   machine_usage: MachineUsage[];
 }
 
-const TimesheetOverview = () => {
+interface WeekProjectGroup {
+  projectId: string;
+  projectName: string;
+  clientName: string;
+  year: number;
+  weekNumber: number;
+  weekStart: Date;
+  weekEnd: Date;
+  timesheets: Timesheet[];
+  totalHours: number;
+  totalCost: number;
+}
+
+interface TimesheetOverviewProps {
+  onNavigateToStatements?: (projectId: string, year: number, weekNumber: number) => void;
+}
+
+const TimesheetOverview = ({ onNavigateToStatements }: TimesheetOverviewProps) => {
   const { toast } = useToast();
   const { userRole } = useAuth();
   const [timesheets, setTimesheets] = useState<Timesheet[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [lockingIds, setLockingIds] = useState<Set<string>>(new Set());
+  const [selectedTimesheetId, setSelectedTimesheetId] = useState<string | null>(null);
+  const [expandedGroups, setExpandedGroups] = useState<Set<string>>(new Set());
+  const [statusFilter, setStatusFilter] = useState<'SUBMITTED' | 'LOCKED' | 'ALL'>('SUBMITTED');
 
   const canViewCosts = userRole && ['OFFICE', 'ADMIN'].includes(userRole);
 
   useEffect(() => {
     fetchTimesheets();
-  }, []);
+  }, [statusFilter]);
 
   const fetchTimesheets = async () => {
     setLoading(true);
@@ -76,7 +114,7 @@ const TimesheetOverview = () => {
 
     try {
       // Query met volledige details en JOINs
-      const { data, error: queryError } = await supabase
+      let query = supabase
         .from('timesheets')
         .select(`
           id,
@@ -109,8 +147,17 @@ const TimesheetOverview = () => {
             qty_days,
             machine:machines(id, name)
           )
-        `)
-        .eq('status', 'SUBMITTED')
+        `);
+
+      // Apply status filter based on selected tab
+      if (statusFilter !== 'ALL') {
+        query = query.eq('status', statusFilter);
+      } else {
+        // For 'ALL', show both SUBMITTED and LOCKED
+        query = query.in('status', ['SUBMITTED', 'LOCKED']);
+      }
+
+      const { data, error: queryError } = await query
         .order('date', { ascending: false })
         .limit(50);
 
@@ -179,13 +226,20 @@ const TimesheetOverview = () => {
                 // Calculate costs voor OFFICE/ADMIN
                 if (canViewCosts && functionData?.id && projectData?.id) {
                   try {
-                    const { data: rate } = await supabase.rpc('get_function_rate', {
-                      _function_id: functionData.id,
-                      _project_id: projectData.id,
-                      _rate_date: ts.date,
+                    // Determine if this is a ZZP worker
+                    const isZzp = staffData?.zzp === 'true' || staffData?.zzp === true;
+
+                    // Use the new kantoor.get_hourly_rate function that supports ZZP rates
+                    const { data: rate, error: rateError } = await supabase.rpc('get_hourly_rate', {
+                      p_function_id: functionData.id,
+                      p_is_zzp: isZzp,
+                      p_scope: 'PROJECT',
+                      p_scope_id: projectData.id,
                     });
 
-                    if (rate) {
+                    if (rateError) {
+                      console.warn('Failed to fetch rate for entry:', rateError);
+                    } else if (rate) {
                       processedEntry.rate_hour = rate;
                       processedEntry.total_cost = entry.hours_decimal * rate;
                     }
@@ -270,8 +324,8 @@ const TimesheetOverview = () => {
       await updateTimesheetStatus(id, 'LOCKED');
 
       toast({
-        title: 'Dagstaat vergrendeld',
-        description: 'De dagstaat is vergrendeld voor verdere verwerking',
+        title: 'Dagstaat goedgekeurd',
+        description: 'De dagstaat is goedgekeurd voor verdere verwerking',
       });
 
       // Update local state
@@ -281,8 +335,8 @@ const TimesheetOverview = () => {
     } catch (err: any) {
       console.error('Error locking timesheet:', err);
       toast({
-        title: 'Fout bij vergrendelen',
-        description: err.message || 'Kon dagstaat niet vergrendelen',
+        title: 'Fout bij goedkeuren',
+        description: err.message || 'Kon dagstaat niet goedkeuren',
         variant: 'destructive',
       });
     } finally {
@@ -325,11 +379,159 @@ const TimesheetOverview = () => {
       case 'SUBMITTED':
         return <Badge className="bg-warning text-warning-foreground">Te Verwerken</Badge>;
       case 'LOCKED':
-        return <Badge className="bg-success text-success-foreground">Vergrendeld</Badge>;
+        return <Badge className="bg-success text-success-foreground">Goedgekeurd</Badge>;
       default:
         return <Badge variant="secondary">{status}</Badge>;
     }
   };
+
+  const handleViewDetails = (timesheetId: string) => {
+    setSelectedTimesheetId(timesheetId);
+  };
+
+  const handleBackToList = () => {
+    setSelectedTimesheetId(null);
+    fetchTimesheets(); // Refresh the list
+  };
+
+  // Group timesheets by project and week
+  const groupTimesheetsByWeekAndProject = (): WeekProjectGroup[] => {
+    const groups = new Map<string, WeekProjectGroup>();
+
+    timesheets.forEach((timesheet) => {
+      const date = new Date(timesheet.date);
+      const weekNumber = getWeek(date, { locale: nl });
+      const year = getYear(date);
+      const projectId = timesheet.location.project.id;
+
+      // Create unique key for grouping
+      const groupKey = `${projectId}-${year}-${weekNumber}`;
+
+      if (!groups.has(groupKey)) {
+        // Calculate week start (Monday) and end (Sunday)
+        const jan4 = new Date(year, 0, 4);
+        const daysFromWeek1 = (weekNumber - 1) * 7;
+        const week1Monday = new Date(jan4);
+        week1Monday.setDate(jan4.getDate() - jan4.getDay() + 1);
+        const weekStart = new Date(week1Monday);
+        weekStart.setDate(week1Monday.getDate() + daysFromWeek1);
+        const weekEnd = new Date(weekStart);
+        weekEnd.setDate(weekStart.getDate() + 6);
+
+        groups.set(groupKey, {
+          projectId,
+          projectName: timesheet.location.project.name,
+          clientName: timesheet.location.project.client.name,
+          year,
+          weekNumber,
+          weekStart,
+          weekEnd,
+          timesheets: [],
+          totalHours: 0,
+          totalCost: 0,
+        });
+      }
+
+      const group = groups.get(groupKey)!;
+      group.timesheets.push(timesheet);
+
+      // Calculate totals
+      timesheet.timesheet_entries.forEach((entry) => {
+        group.totalHours += entry.hours_decimal;
+        if (canViewCosts && entry.total_cost) {
+          group.totalCost += entry.total_cost;
+        }
+      });
+
+      if (canViewCosts) {
+        timesheet.machine_usage.forEach((usage) => {
+          if (usage.total_cost) {
+            group.totalCost += usage.total_cost;
+          }
+        });
+      }
+    });
+
+    // Sort groups by date (newest first)
+    return Array.from(groups.values()).sort((a, b) => {
+      if (a.year !== b.year) return b.year - a.year;
+      return b.weekNumber - a.weekNumber;
+    });
+  };
+
+  const toggleGroup = (groupKey: string) => {
+    setExpandedGroups((prev) => {
+      const next = new Set(prev);
+      if (next.has(groupKey)) {
+        next.delete(groupKey);
+      } else {
+        next.add(groupKey);
+      }
+      return next;
+    });
+  };
+
+  const handleLockAll = async (group: WeekProjectGroup) => {
+    const timesheetsToLock = group.timesheets.filter(ts => ts.status === 'SUBMITTED');
+
+    if (timesheetsToLock.length === 0) {
+      toast({
+        title: 'Geen dagstaten om goed te keuren',
+        description: 'Alle dagstaten zijn al goedgekeurd',
+        variant: 'default',
+      });
+      return;
+    }
+
+    const idsToLock = timesheetsToLock.map(ts => ts.id);
+    setLockingIds((prev) => {
+      const next = new Set(prev);
+      idsToLock.forEach(id => next.add(id));
+      return next;
+    });
+
+    try {
+      // Lock all timesheets in parallel
+      await Promise.all(
+        idsToLock.map(id => updateTimesheetStatus(id, 'LOCKED'))
+      );
+
+      toast({
+        title: 'Dagstaten goedgekeurd',
+        description: `${timesheetsToLock.length} dagstaten zijn goedgekeurd`,
+      });
+
+      // Update local state
+      setTimesheets((prev) =>
+        prev.map((ts) =>
+          idsToLock.includes(ts.id)
+            ? { ...ts, status: 'LOCKED' as TimesheetStatus }
+            : ts
+        )
+      );
+    } catch (err: any) {
+      console.error('Error locking timesheets:', err);
+      toast({
+        title: 'Fout bij goedkeuren',
+        description: err.message || 'Kon niet alle dagstaten goedkeuren',
+        variant: 'destructive',
+      });
+    } finally {
+      setLockingIds((prev) => {
+        const next = new Set(prev);
+        idsToLock.forEach(id => next.delete(id));
+        return next;
+      });
+    }
+  };
+
+  const handleCreateStatement = (group: WeekProjectGroup) => {
+    if (onNavigateToStatements) {
+      onNavigateToStatements(group.projectId, group.year, group.weekNumber);
+    }
+  };
+
+  const groupedTimesheets = groupTimesheetsByWeekAndProject();
 
   // Loading state
   if (loading) {
@@ -349,11 +551,28 @@ const TimesheetOverview = () => {
 
   // Empty state
   if (timesheets.length === 0) {
+    const emptyStateConfig = {
+      SUBMITTED: {
+        title: 'Geen ingediende dagstaten',
+        description: 'Er zijn momenteel geen dagstaten met status "Te Verwerken".',
+      },
+      LOCKED: {
+        title: 'Geen goedgekeurde dagstaten',
+        description: 'Er zijn momenteel geen goedgekeurde dagstaten.',
+      },
+      ALL: {
+        title: 'Geen dagstaten',
+        description: 'Er zijn momenteel geen dagstaten.',
+      },
+    };
+
+    const config = emptyStateConfig[statusFilter];
+
     return (
       <EmptyState
         icon={Calendar}
-        title="Geen ingediende dagstaten"
-        description="Er zijn momenteel geen dagstaten met status 'SUBMITTED' om te verwerken."
+        title={config.title}
+        description={config.description}
         action={{
           label: 'Vernieuwen',
           onClick: fetchTimesheets,
@@ -362,23 +581,104 @@ const TimesheetOverview = () => {
     );
   }
 
-  // Success - show timesheets
+  // Detail view - show selected timesheet details
+  if (selectedTimesheetId) {
+    return (
+      <TimesheetDetail
+        timesheetId={selectedTimesheetId}
+        onBack={handleBackToList}
+      />
+    );
+  }
+
+  // Success - show timesheets grouped by week and project
   return (
     <div className="space-y-4">
-      {/* Header met refresh button */}
-      <div className="flex items-center justify-between">
-        <p className="text-sm text-muted-foreground">
-          {timesheets.length} ingediende dagstaat{timesheets.length !== 1 ? 'en' : ''}
-        </p>
-        <Button variant="outline" size="sm" onClick={fetchTimesheets}>
-          <RefreshCw className="h-4 w-4 mr-2" />
-          Vernieuwen
-        </Button>
-      </div>
+      {/* Status Filter Tabs */}
+      <Tabs value={statusFilter} onValueChange={(value) => setStatusFilter(value as 'SUBMITTED' | 'LOCKED' | 'ALL')}>
+        <div className="flex items-center justify-between gap-4 mb-4">
+          <TabsList>
+            <TabsTrigger value="SUBMITTED">Te Verwerken</TabsTrigger>
+            <TabsTrigger value="LOCKED">Goedgekeurd</TabsTrigger>
+            <TabsTrigger value="ALL">Alle</TabsTrigger>
+          </TabsList>
+          <Button variant="outline" size="sm" onClick={fetchTimesheets}>
+            <RefreshCw className="h-4 w-4 mr-2" />
+            Vernieuwen
+          </Button>
+        </div>
 
-      {/* Timesheet cards */}
-      {timesheets.map((timesheet) => (
-        <Card key={timesheet.id} className="hover:shadow-medium transition-shadow">
+        <TabsContent value={statusFilter} className="mt-0">
+          {/* Header with counts */}
+          <div className="mb-4">
+            <p className="text-sm text-muted-foreground">
+              {timesheets.length} dagstaat{timesheets.length !== 1 ? 'en' : ''} in {groupedTimesheets.length} week{groupedTimesheets.length !== 1 ? 'en' : ''}
+            </p>
+          </div>
+
+      {/* Grouped timesheets by week and project */}
+      {groupedTimesheets.map((group) => {
+        const groupKey = `${group.projectId}-${group.year}-${group.weekNumber}`;
+        const isExpanded = expandedGroups.has(groupKey);
+        const allLocked = group.timesheets.every(ts => ts.status === 'LOCKED');
+        const hasUnlocked = group.timesheets.some(ts => ts.status === 'SUBMITTED');
+
+        return (
+          <Card key={groupKey} className="shadow-medium">
+            <CardHeader className="pb-3">
+              <div className="flex items-start justify-between gap-4">
+                <Collapsible
+                  open={isExpanded}
+                  onOpenChange={() => toggleGroup(groupKey)}
+                  className="flex-1"
+                >
+                  <CollapsibleTrigger className="flex items-center gap-2 hover:text-primary transition-colors w-full text-left">
+                    {isExpanded ? (
+                      <ChevronDown className="h-5 w-5 flex-shrink-0" />
+                    ) : (
+                      <ChevronRight className="h-5 w-5 flex-shrink-0" />
+                    )}
+                    <div className="flex-1">
+                      <CardTitle className="text-lg font-semibold flex items-center gap-2 flex-wrap">
+                        <Calendar className="h-5 w-5 text-primary" />
+                        <span>Week {group.weekNumber} - {group.year}</span>
+                        <span className="text-sm font-normal text-muted-foreground">
+                          ({format(group.weekStart, 'd MMM', { locale: nl })} - {format(group.weekEnd, 'd MMM yyyy', { locale: nl })})
+                        </span>
+                      </CardTitle>
+                      <div className="flex items-center gap-2 mt-1 text-sm text-muted-foreground">
+                        <Building2 className="h-4 w-4" />
+                        <span>{group.clientName} - {group.projectName}</span>
+                      </div>
+                      <div className="flex items-center gap-4 mt-2 text-sm">
+                        <Badge variant="outline">
+                          {group.timesheets.length} dagsta{group.timesheets.length !== 1 ? 'ten' : 'at'}
+                        </Badge>
+                        <span className="text-muted-foreground">
+                          {group.totalHours.toFixed(1)} uren
+                        </span>
+                        {canViewCosts && (
+                          <span className="font-semibold text-primary">
+                            {formatCurrency(group.totalCost)}
+                          </span>
+                        )}
+                        {allLocked && (
+                          <Badge className="bg-success text-success-foreground">
+                            <CheckCheck className="h-3 w-3 mr-1" />
+                            Goedgekeurd
+                          </Badge>
+                        )}
+                      </div>
+                    </div>
+                  </CollapsibleTrigger>
+
+                  <CollapsibleContent className="mt-4 space-y-3">
+                    {group.timesheets.map((timesheet) => (
+                      <Card
+                        key={timesheet.id}
+                        className="hover:shadow-md transition-shadow cursor-pointer bg-muted/30"
+                        onClick={() => handleViewDetails(timesheet.id)}
+                      >
           <CardContent className="p-4">
             {/* Header */}
             <div className="flex items-start justify-between mb-3">
@@ -402,14 +702,18 @@ const TimesheetOverview = () => {
               </div>
               <div className="flex items-center gap-2">
                 {getStatusBadge(timesheet.status)}
-                {timesheet.status === 'SUBMITTED' && (
+                {timesheet.status === 'SUBMITTED' && statusFilter !== 'LOCKED' && (
                   <Button
-                    size="sm"
-                    onClick={() => handleLock(timesheet.id)}
+                    size="default"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleLock(timesheet.id);
+                    }}
                     disabled={lockingIds.has(timesheet.id)}
+                    className="whitespace-nowrap"
                   >
-                    <Check className="h-4 w-4 mr-1" aria-hidden="true" />
-                    {lockingIds.has(timesheet.id) ? 'Bezig...' : 'Vergrendelen'}
+                    <Check className="h-4 w-4 mr-2" aria-hidden="true" />
+                    {lockingIds.has(timesheet.id) ? 'Bezig...' : 'Keur goed'}
                   </Button>
                 )}
               </div>
@@ -431,7 +735,7 @@ const TimesheetOverview = () => {
                       <div className="text-xs flex-1">
                         <div className="flex items-center gap-1.5">
                           <span className="font-medium">{entry.staff.full_name}</span>
-                          {entry.staff.zzp && (
+                          {entry.staff.zzp === 'true' && (
                             <Badge variant="outline" className="text-[10px] px-1 py-0 h-4 gap-0.5">
                               <Building2 className="h-2.5 w-2.5" />
                               ZZP
@@ -524,7 +828,76 @@ const TimesheetOverview = () => {
             )}
           </CardContent>
         </Card>
-      ))}
+                    ))}
+                  </CollapsibleContent>
+                </Collapsible>
+
+                {/* Batch action buttons */}
+                <div className="flex flex-col gap-2 flex-shrink-0">
+                  {hasUnlocked && statusFilter !== 'LOCKED' && (
+                    <TooltipProvider>
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => toggleGroup(groupKey)}
+                            className="whitespace-nowrap"
+                          >
+                            {isExpanded ? (
+                              <>
+                                <ChevronUp className="h-4 w-4 mr-1" />
+                                Sluiten
+                              </>
+                            ) : (
+                              <>
+                                <ChevronDown className="h-4 w-4 mr-1" />
+                                Open
+                              </>
+                            )}
+                          </Button>
+                        </TooltipTrigger>
+                        <TooltipContent>
+                          <p>{isExpanded ? 'Sluit de lijst met dagstaten' : 'Open de lijst om individuele dagstaten goed te keuren'}</p>
+                        </TooltipContent>
+                      </Tooltip>
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => handleLockAll(group)}
+                            disabled={lockingIds.size > 0}
+                            className="whitespace-nowrap"
+                          >
+                            <CheckCheck className="h-4 w-4 mr-1" />
+                            Keur alles goed
+                          </Button>
+                        </TooltipTrigger>
+                        <TooltipContent>
+                          <p>Keur alle {group.timesheets.filter(ts => ts.status === 'SUBMITTED').length} dagstaten van deze week in één keer goed</p>
+                        </TooltipContent>
+                      </Tooltip>
+                    </TooltipProvider>
+                  )}
+                  {allLocked && onNavigateToStatements && statusFilter !== 'SUBMITTED' && (
+                    <Button
+                      size="sm"
+                      onClick={() => handleCreateStatement(group)}
+                      className="whitespace-nowrap"
+                    >
+                      <Receipt className="h-4 w-4 mr-1" />
+                      Maak Afrekenstaat
+                    </Button>
+                  )}
+                </div>
+              </div>
+            </CardHeader>
+          </Card>
+        );
+      })}
+        </TabsContent>
+      </Tabs>
     </div>
   );
 };

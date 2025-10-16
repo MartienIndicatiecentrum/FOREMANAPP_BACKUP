@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useMemo } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '@/hooks/useAuth';
 import { Button } from '@/components/ui/button';
@@ -7,6 +7,8 @@ import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { HardHat, Loader2, ClipboardList, Building2, ArrowLeft } from 'lucide-react';
+import { PasswordStrengthMeter } from '@/components/ui/password-strength-meter';
+import { calculatePasswordStrength } from '@/lib/password-validation';
 
 const Auth = () => {
   const [searchParams] = useSearchParams();
@@ -44,17 +46,27 @@ const Auth = () => {
 
   const handleSignup = async (e: React.FormEvent) => {
     e.preventDefault();
+
+    // Validate password strength before submission
+    const passwordStrength = calculatePasswordStrength(signupPassword);
+    if (!passwordStrength.isValid) {
+      return; // Don't submit if password doesn't meet requirements
+    }
+
     setIsLoading(true);
-    
+
     const { error } = await signUp(signupEmail, signupPassword, signupFullName);
-    
+
     if (!error) {
       // Switch to login tab after successful signup
       setLoginEmail(signupEmail);
     }
-    
+
     setIsLoading(false);
   };
+
+  // Calculate password strength for validation
+  const passwordStrength = useMemo(() => calculatePasswordStrength(signupPassword), [signupPassword]);
 
   const getModeConfig = () => {
     if (mode === 'foreman') {
@@ -195,10 +207,19 @@ const Auth = () => {
                       onChange={(e) => setSignupPassword(e.target.value)}
                       required
                       disabled={isLoading}
-                      minLength={6}
+                      minLength={12}
+                      aria-describedby="password-requirements"
                     />
+                    <div id="password-requirements" className="mt-2">
+                      <PasswordStrengthMeter password={signupPassword} showFeedback={true} />
+                    </div>
                   </div>
-                  <Button type="submit" className="w-full" disabled={isLoading} aria-label="Nieuw account aanmaken">
+                  <Button
+                    type="submit"
+                    className="w-full"
+                    disabled={isLoading || !passwordStrength.isValid}
+                    aria-label="Nieuw account aanmaken"
+                  >
                     {isLoading && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-label="Bezig met account aanmaken..." role="status" aria-hidden="true" />}
                     Account aanmaken
                   </Button>

@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Card } from '@/components/ui/card';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { useToast } from '@/hooks/use-toast';
 import {
   FileText,
@@ -16,12 +16,14 @@ import {
   Loader2,
   Eye,
   Download,
-  Search
+  Search,
+  Plus
 } from 'lucide-react';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { Textarea } from '@/components/ui/textarea';
+import ZzpInvoiceGenerator from './ZzpInvoiceGenerator';
 
 type InvoiceStatus = 'DRAFT' | 'SENT' | 'APPROVED' | 'PAID' | 'CANCELLED' | 'DISPUTED';
 
@@ -65,6 +67,7 @@ const ZZPInvoiceManagement = () => {
   const [staff, setStaff] = useState<Staff[]>([]);
   const [selectedInvoice, setSelectedInvoice] = useState<ZZPInvoice | null>(null);
   const [detailDialogOpen, setDetailDialogOpen] = useState(false);
+  const [activeTab, setActiveTab] = useState<'create' | 'manage'>('create');
 
   // Filters
   const [filterStatus, setFilterStatus] = useState<string>('all');
@@ -115,7 +118,7 @@ const ZZPInvoiceManagement = () => {
     setApproving(true);
     try {
       const { error } = await supabase
-        .from('kantoor.zzp_invoices')
+        .from('v_zzp_invoices')
         .update({
           status: 'APPROVED',
           approved_at: new Date().toISOString(),
@@ -159,7 +162,7 @@ const ZZPInvoiceManagement = () => {
     setPaying(true);
     try {
       const { error } = await supabase
-        .from('kantoor.zzp_invoices')
+        .from('v_zzp_invoices')
         .update({
           status: 'PAID',
           payment_date: paymentDate,
@@ -195,7 +198,7 @@ const ZZPInvoiceManagement = () => {
   const handleReject = async (invoiceId: string) => {
     try {
       const { error } = await supabase
-        .from('kantoor.zzp_invoices')
+        .from('v_zzp_invoices')
         .update({
           status: 'DISPUTED',
         })
@@ -254,7 +257,7 @@ const ZZPInvoiceManagement = () => {
     return true;
   });
 
-  if (loading) {
+  if (loading && activeTab === 'manage') {
     return (
       <div className="flex items-center justify-center py-12">
         <Loader2 className="h-8 w-8 animate-spin text-primary" />
@@ -264,9 +267,46 @@ const ZZPInvoiceManagement = () => {
 
   return (
     <div className="space-y-6">
-      {/* Filters */}
-      <Card className="p-4 bg-muted/30">
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+      {/* Tab Navigation */}
+      <div className="flex border-b">
+        <button
+          onClick={() => setActiveTab('create')}
+          className={`px-4 py-2 font-medium transition-colors ${
+            activeTab === 'create'
+              ? 'border-b-2 border-primary text-primary'
+              : 'text-muted-foreground hover:text-foreground'
+          }`}
+        >
+          <Plus className="inline h-4 w-4 mr-2" />
+          Factuur Aanmaken
+        </button>
+        <button
+          onClick={() => setActiveTab('manage')}
+          className={`px-4 py-2 font-medium transition-colors ${
+            activeTab === 'manage'
+              ? 'border-b-2 border-primary text-primary'
+              : 'text-muted-foreground hover:text-foreground'
+          }`}
+        >
+          <FileText className="inline h-4 w-4 mr-2" />
+          Facturen Beheren
+        </button>
+      </div>
+
+      {/* Create Tab */}
+      {activeTab === 'create' && (
+        <ZzpInvoiceGenerator onSuccess={() => {
+          setActiveTab('manage');
+          fetchData();
+        }} />
+      )}
+
+      {/* Manage Tab */}
+      {activeTab === 'manage' && (
+        <>
+          {/* Filters */}
+          <Card className="p-4 bg-muted/30">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           <div className="space-y-2">
             <Label>Zoeken</Label>
             <div className="relative">
@@ -551,6 +591,8 @@ const ZZPInvoiceManagement = () => {
             </TableBody>
           </Table>
         </div>
+      )}
+        </>
       )}
     </div>
   );

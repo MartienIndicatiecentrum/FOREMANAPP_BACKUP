@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Calendar, FileText, Euro, RefreshCw, Building2, Eye } from 'lucide-react';
+import { Calendar, FileText, Euro, RefreshCw, Building2, Eye, CheckCircle, FileSignature, Loader2 } from 'lucide-react';
 import { format } from 'date-fns';
 import { nl } from 'date-fns/locale';
 import { useToast } from '@/hooks/use-toast';
@@ -11,6 +11,12 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { ErrorState } from '@/components/ui/error-state';
 import { supabase } from '@/integrations/supabase/client';
 import WeeklyStatementDetail from './WeeklyStatementDetail';
+import {
+  Tabs,
+  TabsList,
+  TabsTrigger,
+  TabsContent,
+} from '@/components/ui/tabs';
 
 interface WeeklyStatement {
   id: string;
@@ -42,17 +48,19 @@ const WeeklyStatementList = () => {
   const [error, setError] = useState<string | null>(null);
   const [selectedStatementId, setSelectedStatementId] = useState<string | null>(null);
   const [detailDialogOpen, setDetailDialogOpen] = useState(false);
+  const [statusFilter, setStatusFilter] = useState<'DRAFT' | 'APPROVED' | 'ALL'>('DRAFT');
+  const [generatingWorkOrder, setGeneratingWorkOrder] = useState<string | null>(null);
 
   useEffect(() => {
     fetchStatements();
-  }, []);
+  }, [statusFilter]);
 
   const fetchStatements = async () => {
     setLoading(true);
     setError(null);
 
     try {
-      const { data, error: queryError } = await supabase
+      let query = supabase
         .from('weekly_statements')
         .select(`
           id,
@@ -73,7 +81,15 @@ const WeeklyStatementList = () => {
             name,
             client:clients(name)
           )
-        `)
+        `);
+
+      // Apply status filter based on selected tab
+      if (statusFilter !== 'ALL') {
+        query = query.eq('status', statusFilter);
+      }
+      // For 'ALL', show all statuses without filtering
+
+      const { data, error: queryError } = await query
         .order('year', { ascending: false })
         .order('week_number', { ascending: false })
         .limit(50);
@@ -97,6 +113,102 @@ const WeeklyStatementList = () => {
     }
   };
 
+  const generateWorkOrder = async (statementId: string) => {
+    setGeneratingWorkOrder(statementId);
+
+    try {
+      // Get the weekly statement details with client_id
+      const { data: statement, error: fetchError } = await supabase
+        .from('weekly_statements')
+        .select(`
+          id,
+          project_id,
+          total_costs,
+          btw_percentage,
+          btw_amount,
+          total_including_btw,
+          projects!inner(
+            client_id
+          )
+        `)
+        .eq('id', statementId)
+        .single();
+
+      if (fetchError || !statement) {
+        throw new Error(fetchError?.message || 'Kon afrekenstaat niet ophalen');
+      }
+
+      // Extract client_id from nested projects object
+      const clientId = (statement.projects as any)?.client_id;
+      if (!clientId) {
+        throw new Error('Geen klant gekoppeld aan dit project');
+      }
+
+      // Check if work order already exists
+      const { data: existingWorkOrder, error: checkError } = await supabase
+        .from('work_orders')
+        .select('id, work_order_number')
+        .eq('weekly_statement_id', statementId)
+        .maybeSingle();
+
+      if (checkError && checkError.code !== 'PGRST116') {
+        throw new Error(checkError.message);
+      }
+
+      if (existingWorkOrder) {
+        toast({
+          title: 'Opdrachtbon bestaat al',
+          description: `Er bestaat al een opdrachtbon (${existingWorkOrder.work_order_number}) voor deze afrekenstaat.`,
+          variant: 'destructive',
+        });
+        return;
+      }
+
+      // Generate work order number
+      const { data: woNumber, error: numberError } = await supabase
+        .rpc('generate_work_order_number');
+
+      if (numberError || !woNumber) {
+        throw new Error(numberError?.message || 'Kon opdrachtbon nummer niet genereren');
+      }
+
+      // Create work order
+      const { error: insertError } = await supabase
+        .from('work_orders')
+        .insert({
+          weekly_statement_id: statementId,
+          work_order_number: woNumber,
+          status: 'DRAFT',
+          client_id: clientId,
+          total_costs: statement.total_costs,
+          btw_percentage: statement.btw_percentage,
+          btw_amount: statement.btw_amount,
+          total_including_btw: statement.total_including_btw,
+        });
+
+      if (insertError) {
+        throw new Error(insertError.message);
+      }
+
+      toast({
+        title: 'Opdrachtbon aangemaakt',
+        description: `Opdrachtbon ${woNumber} is succesvol aangemaakt.`,
+      });
+
+      // Refresh statements list
+      await fetchStatements();
+    } catch (err: any) {
+      console.error('Error generating work order:', err);
+      toast({
+        title: 'Fout bij aanmaken opdrachtbon',
+        description: err.message || 'Er is een fout opgetreden',
+        variant: 'destructive',
+      });
+    } finally {
+      setGeneratingWorkOrder(null);
+    }
+  };
+
   const formatCurrency = (amount: number | null | undefined): string => {
     if (amount === null || amount === undefined) return '€ 0,00';
     return new Intl.NumberFormat('nl-NL', {
@@ -108,11 +220,11 @@ const WeeklyStatementList = () => {
   const getStatusBadge = (status: WeeklyStatement['status']) => {
     switch (status) {
       case 'DRAFT':
-        return <Badge variant="secondary">Concept</Badge>;
+        return <Badge className="bg-orange-500 text-white hover:bg-orange-600">Concept</Badge>;
       case 'APPROVED':
-        return <Badge className="bg-success text-success-foreground">Goedgekeurd</Badge>;
+        return <Badge className="bg-green-600 text-white hover:bg-green-700">Goedgekeurd</Badge>;
       case 'SENT':
-        return <Badge className="bg-info text-info-foreground">Verzonden</Badge>;
+        return <Badge className="bg-blue-500 text-white hover:bg-blue-600">Verzonden</Badge>;
       case 'PAID':
         return <Badge className="bg-primary text-primary-foreground">Betaald</Badge>;
       default:
@@ -138,11 +250,28 @@ const WeeklyStatementList = () => {
 
   // Empty state
   if (statements.length === 0) {
+    const emptyStateConfig = {
+      DRAFT: {
+        title: 'Geen afrekenstaten (concept)',
+        description: 'Er zijn momenteel geen afrekenstaten met status "Concept".',
+      },
+      APPROVED: {
+        title: 'Geen goedgekeurde afrekenstaten',
+        description: 'Er zijn momenteel geen goedgekeurde afrekenstaten.',
+      },
+      ALL: {
+        title: 'Geen afrekenstaten',
+        description: 'Er zijn nog geen afrekenstaten aangemaakt. Maak een nieuwe afrekenstaat aan per project.',
+      },
+    };
+
+    const config = emptyStateConfig[statusFilter];
+
     return (
       <EmptyState
         icon={FileText}
-        title="Geen afrekenstaten"
-        description="Er zijn nog geen afrekenstaten aangemaakt. Maak een nieuwe afrekenstaat aan per project."
+        title={config.title}
+        description={config.description}
         action={{
           label: 'Vernieuwen',
           onClick: fetchStatements,
@@ -154,16 +283,27 @@ const WeeklyStatementList = () => {
   // Success - show statements
   return (
     <div className="space-y-4">
-      {/* Header met refresh button */}
-      <div className="flex items-center justify-between">
-        <p className="text-sm text-muted-foreground">
-          {statements.length} afrekenstaat{statements.length !== 1 ? 'en' : ''}
-        </p>
-        <Button variant="outline" size="sm" onClick={fetchStatements}>
-          <RefreshCw className="h-4 w-4 mr-2" />
-          Vernieuwen
-        </Button>
-      </div>
+      {/* Status Filter Tabs */}
+      <Tabs value={statusFilter} onValueChange={(value) => setStatusFilter(value as 'DRAFT' | 'APPROVED' | 'ALL')}>
+        <div className="flex items-center justify-between gap-4 mb-4">
+          <TabsList>
+            <TabsTrigger value="DRAFT">Te Verwerken</TabsTrigger>
+            <TabsTrigger value="APPROVED">Goedgekeurd</TabsTrigger>
+            <TabsTrigger value="ALL">Alle</TabsTrigger>
+          </TabsList>
+          <Button variant="outline" size="sm" onClick={fetchStatements}>
+            <RefreshCw className="h-4 w-4 mr-2" />
+            Vernieuwen
+          </Button>
+        </div>
+
+        <TabsContent value={statusFilter} className="mt-0">
+          {/* Header with counts */}
+          <div className="mb-4">
+            <p className="text-sm text-muted-foreground">
+              {statements.length} afrekenstaat{statements.length !== 1 ? 'en' : ''}
+            </p>
+          </div>
 
       {/* Statement cards */}
       {statements.map((statement) => (
@@ -240,21 +380,53 @@ const WeeklyStatementList = () => {
 
             {/* Actions */}
             <div className="mt-4 pt-3 border-t flex items-center justify-end gap-2">
+              {statement.status === 'APPROVED' && (
+                <Button
+                  variant="default"
+                  size="sm"
+                  onClick={() => generateWorkOrder(statement.id)}
+                  disabled={generatingWorkOrder === statement.id}
+                >
+                  {generatingWorkOrder === statement.id ? (
+                    <>
+                      <Loader2 className="h-4 w-4 mr-1 animate-spin" aria-hidden="true" />
+                      Aanmaken...
+                    </>
+                  ) : (
+                    <>
+                      <FileSignature className="h-4 w-4 mr-1" aria-hidden="true" />
+                      Genereer Opdrachtbon
+                    </>
+                  )}
+                </Button>
+              )}
               <Button
-                variant="outline"
+                variant={statement.status === 'DRAFT' ? 'default' : 'outline'}
                 size="sm"
                 onClick={() => {
                   setSelectedStatementId(statement.id);
                   setDetailDialogOpen(true);
                 }}
               >
-                <Eye className="h-4 w-4 mr-1" aria-hidden="true" />
-                Details
+                {statement.status === 'DRAFT' ? (
+                  <>
+                    <CheckCircle className="h-4 w-4 mr-1" aria-hidden="true" />
+                    Goedkeuren
+                  </>
+                ) : (
+                  <>
+                    <Eye className="h-4 w-4 mr-1" aria-hidden="true" />
+                    Details
+                  </>
+                )}
               </Button>
             </div>
           </CardContent>
         </Card>
       ))}
+
+        </TabsContent>
+      </Tabs>
 
       {/* Detail Dialog */}
       {selectedStatementId && (

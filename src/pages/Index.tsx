@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '@/hooks/useAuth';
 import { Button } from '@/components/ui/button';
-import { HardHat, ArrowRight, Building2, ClipboardList, Loader2 } from 'lucide-react';
+import { HardHat, ArrowRight, Building2, ClipboardList, Loader2, FileCheck } from 'lucide-react';
 
 const Index = () => {
   const { user, userRole, loading, signOut } = useAuth();
@@ -94,7 +94,7 @@ const Index = () => {
             Professioneel tijdregistratie en facturatie systeem voor de bouw
           </p>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-8 max-w-lg mx-auto" role="list">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-8 max-w-5xl mx-auto" role="list">
             <button
               onClick={() => navigate('/auth?mode=foreman')}
               className="p-6 rounded-lg bg-card border shadow-soft hover:shadow-medium hover:border-primary/50 transition-all cursor-pointer text-center group"
@@ -123,6 +123,22 @@ const Index = () => {
                 Beheer tarieven en facturatie
               </p>
               <div className="flex items-center justify-center gap-2 text-accent text-sm font-medium">
+                Inloggen
+                <ArrowRight className="h-4 w-4 group-hover:translate-x-1 transition-transform" aria-hidden="true" />
+              </div>
+            </button>
+            <button
+              onClick={() => navigate('/portal/login')}
+              className="p-6 rounded-lg bg-card border shadow-soft hover:shadow-medium hover:border-green-500/50 transition-all cursor-pointer text-center group"
+              role="listitem"
+              aria-label="Inloggen voor klanten"
+            >
+              <FileCheck className="h-8 w-8 text-green-600 mb-3 mx-auto group-hover:scale-110 transition-transform" aria-hidden="true" />
+              <h3 className="font-semibold mb-2">Klantportaal</h3>
+              <p className="text-sm text-muted-foreground mb-3">
+                Opdrachtbonnen goedkeuren
+              </p>
+              <div className="flex items-center justify-center gap-2 text-green-600 text-sm font-medium">
                 Inloggen
                 <ArrowRight className="h-4 w-4 group-hover:translate-x-1 transition-transform" aria-hidden="true" />
               </div>

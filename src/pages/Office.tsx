@@ -4,20 +4,28 @@ import { useAuth } from '@/hooks/useAuth';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Building2, LogOut, DollarSign, Users, FileText, Receipt, Wallet, LayoutDashboard, ClipboardList } from 'lucide-react';
+import { Building2, LogOut, DollarSign, Users, FileText, Receipt, Wallet, LayoutDashboard, ClipboardList, FileImage } from 'lucide-react';
 import OfficeDashboard from '@/components/office/OfficeDashboard';
 import RateCardManager from '@/components/office/RateCardManager';
 import TimesheetOverview from '@/components/office/TimesheetOverview';
 import WeeklyStatementGenerator from '@/components/office/WeeklyStatementGenerator';
 import WeeklyStatementList from '@/components/office/WeeklyStatementList';
+import EmployeeInvoiceOverview from '@/components/office/EmployeeInvoiceOverview';
 import ZZPInvoiceManagement from '@/components/office/ZZPInvoiceManagement';
 import StaffManagement from '@/components/office/StaffManagement';
+import PDFSettings from '@/components/office/PDFSettings';
 import AppGuideDialog from '@/components/ui/app-guide-dialog';
 
 const Office = () => {
   const { signOut, user } = useAuth();
   const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState('dashboard');
+  const [statementPreFill, setStatementPreFill] = useState<{projectId: string; year: number; weekNumber: number} | null>(null);
+
+  const handleNavigateToStatements = (projectId: string, year: number, weekNumber: number) => {
+    setStatementPreFill({ projectId, year, weekNumber });
+    setActiveTab('statements');
+  };
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-background via-background to-accent/5">
@@ -62,7 +70,7 @@ const Office = () => {
 
       <main id="main-content" className="container mx-auto px-4 py-6">
         <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
-          <TabsList className="grid w-full grid-cols-6">
+          <TabsList className="grid w-full grid-cols-8">
             <TabsTrigger value="dashboard">
               <LayoutDashboard className="mr-2 h-4 w-4" aria-hidden="true" />
               Dashboard
@@ -75,6 +83,10 @@ const Office = () => {
               <Receipt className="mr-2 h-4 w-4" aria-hidden="true" />
               Afrekenstaten
             </TabsTrigger>
+            <TabsTrigger value="invoices">
+              <Receipt className="mr-2 h-4 w-4" aria-hidden="true" />
+              Facturen
+            </TabsTrigger>
             <TabsTrigger value="zzp">
               <Wallet className="mr-2 h-4 w-4" aria-hidden="true" />
               ZZP Facturen
@@ -86,6 +98,10 @@ const Office = () => {
             <TabsTrigger value="staff">
               <Users className="mr-2 h-4 w-4" aria-hidden="true" />
               Personeel
+            </TabsTrigger>
+            <TabsTrigger value="pdf">
+              <FileImage className="mr-2 h-4 w-4" aria-hidden="true" />
+              PDF
             </TabsTrigger>
           </TabsList>
 
@@ -100,7 +116,7 @@ const Office = () => {
                 <CardDescription>Ingediende dagstaten van voormannen</CardDescription>
               </CardHeader>
               <CardContent>
-                <TimesheetOverview />
+                <TimesheetOverview onNavigateToStatements={handleNavigateToStatements} />
               </CardContent>
             </Card>
           </TabsContent>
@@ -112,7 +128,14 @@ const Office = () => {
                 <CardDescription>Maak een wekelijkse afrekenstaat aan per project</CardDescription>
               </CardHeader>
               <CardContent>
-                <WeeklyStatementGenerator onSuccess={() => window.location.reload()} />
+                <WeeklyStatementGenerator
+                  onSuccess={() => {
+                    setStatementPreFill(null);
+                    window.location.reload();
+                  }}
+                  preFill={statementPreFill}
+                  onClearPreFill={() => setStatementPreFill(null)}
+                />
               </CardContent>
             </Card>
 
@@ -123,6 +146,18 @@ const Office = () => {
               </CardHeader>
               <CardContent>
                 <WeeklyStatementList />
+              </CardContent>
+            </Card>
+          </TabsContent>
+
+          <TabsContent value="invoices" className="mt-6">
+            <Card className="shadow-medium">
+              <CardHeader>
+                <CardTitle>Facturen Overzicht</CardTitle>
+                <CardDescription>Factuuroverzicht van medewerkers per project en periode</CardDescription>
+              </CardHeader>
+              <CardContent>
+                <EmployeeInvoiceOverview />
               </CardContent>
             </Card>
           </TabsContent>
@@ -159,6 +194,14 @@ const Office = () => {
               </CardHeader>
               <CardContent>
                 <StaffManagement />
+              </CardContent>
+            </Card>
+          </TabsContent>
+
+          <TabsContent value="pdf" className="mt-6">
+            <Card className="shadow-medium">
+              <CardContent className="pt-6">
+                <PDFSettings />
               </CardContent>
             </Card>
           </TabsContent>

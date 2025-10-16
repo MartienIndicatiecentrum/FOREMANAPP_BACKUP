@@ -26,11 +26,13 @@ import {
   Download,
   Mail,
   Eye,
-  X
+  X,
+  Building2
 } from 'lucide-react';
 import { format } from 'date-fns';
 import { nl } from 'date-fns/locale';
 import { useToast } from '@/hooks/use-toast';
+import jsPDF from 'jspdf';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -82,15 +84,38 @@ const TimesheetDetail = ({ timesheetId, onBack, onEdit }: TimesheetDetailProps) 
 
   // PDF Preview dialog
   const [pdfPreviewOpen, setPdfPreviewOpen] = useState(false);
+  const [pdfBlobUrl, setPdfBlobUrl] = useState<string | null>(null);
+
+  // PDF Configuration
+  const [pdfConfig, setPdfConfig] = useState<any>(null);
 
   useEffect(() => {
     fetchTimesheet();
     fetchSavedEmails();
+    fetchPDFConfig();
   }, [timesheetId]);
+
+  // Cleanup PDF blob URL when component unmounts or dialog closes
+  useEffect(() => {
+    return () => {
+      if (pdfBlobUrl) {
+        URL.revokeObjectURL(pdfBlobUrl);
+      }
+    };
+  }, [pdfBlobUrl]);
+
+  // Cleanup PDF blob URL when dialog closes
+  useEffect(() => {
+    if (!pdfPreviewOpen && pdfBlobUrl) {
+      URL.revokeObjectURL(pdfBlobUrl);
+      setPdfBlobUrl(null);
+    }
+  }, [pdfPreviewOpen]);
 
   const fetchSavedEmails = async () => {
     try {
       const { data, error } = await supabase
+        .schema('kantoor')
         .from('saved_emails')
         .select('id, email, label')
         .order('usage_count', { ascending: false });
@@ -100,6 +125,22 @@ const TimesheetDetail = ({ timesheetId, onBack, onEdit }: TimesheetDetailProps) 
     } catch (error: any) {
       console.error('Error fetching saved emails:', error);
       // Don't show error to user, just log it
+    }
+  };
+
+  const fetchPDFConfig = async () => {
+    try {
+      const { data, error } = await supabase
+        .from('pdf_configuration')
+        .select('*')
+        .single();
+
+      if (error) throw error;
+      setPdfConfig(data);
+    } catch (error: any) {
+      console.error('Error fetching PDF config:', error);
+      // Use default config if fetching fails
+      setPdfConfig(null);
     }
   };
 
@@ -123,7 +164,7 @@ const TimesheetDetail = ({ timesheetId, onBack, onEdit }: TimesheetDetailProps) 
           ),
           timesheet_entries(
             id,
-            staff:staff(full_name),
+            staff:staff(full_name, zzp),
             function:functions(code, label),
             hours_decimal,
             break_minutes,
@@ -131,6 +172,7 @@ const TimesheetDetail = ({ timesheetId, onBack, onEdit }: TimesheetDetailProps) 
             overtime_enabled,
             overtime_day,
             overtime_hours,
+            zzp,
             machine_usage(
               id,
               machine:machines(name, unit),
@@ -173,7 +215,7 @@ const TimesheetDetail = ({ timesheetId, onBack, onEdit }: TimesheetDetailProps) 
       case 'SUBMITTED':
         return <Badge className="bg-success text-success-foreground">Opgeslagen</Badge>;
       case 'LOCKED':
-        return <Badge variant="outline">Vergrendeld</Badge>;
+        return <Badge variant="outline">Goedgekeurd</Badge>;
       default:
         return <Badge variant="secondary">{status}</Badge>;
     }
@@ -436,23 +478,280 @@ const TimesheetDetail = ({ timesheetId, onBack, onEdit }: TimesheetDetailProps) 
     setActionType(null);
   };
 
-  const handleDownloadPDF = () => {
-    // Generate filename from date
-    const dateStr = format(new Date(timesheet.date), 'yyyy-MM-dd');
-    const pdfUrl = `/dagstaat_${dateStr}.pdf`;
+  const generatePDF = () => {
+    const doc = new jsPDF();
+    const pageWidth = doc.internal.pageSize.getWidth();
+    const pageHeight = doc.internal.pageSize.getHeight();
+    let yPos = 20;
 
-    // Create temporary link and trigger download
-    const link = document.createElement('a');
-    link.href = pdfUrl;
-    link.download = `dagstaat_${dateStr}.pdf`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+    // Use config or defaults
+    const config = pdfConfig || {
+      company_name: 'ForemanApp',
+      company_logo_url: null,
+      pdf_title: 'Dagstaat',
+      title_font_size: 18,
+      header_font_size: 14,
+      body_font_size: 10,
+      small_font_size: 8,
+      regular_hourly_rate: 50,
+      zzp_hourly_rate: 75,
+      worker_section_title: 'Medewerkers & Kosten',
+      equipment_section_title: 'Overig Materieel',
+      total_section_title: 'Totaal Overzicht',
+      notes_section_title: 'Opmerkingen',
+      label_client: 'Klant',
+      label_project: 'Project',
+      label_location: 'Locatie',
+      label_status: 'Status',
+      label_function: 'Functie',
+      label_hours: 'Uren',
+      label_break: 'Pauze',
+      label_rate: 'Tarief',
+      label_cost: 'Kosten',
+      label_overtime: 'Overuren',
+      label_notes: 'Bijzonderheden',
+      label_total_hours: 'Totaal Uren',
+      label_total_cost: 'Totale Kosten',
+      status_draft: 'Concept',
+      status_submitted: 'Opgeslagen',
+      status_locked: 'Goedgekeurd',
+      show_rates: true,
+      show_costs: true,
+      show_break_minutes: true,
+      show_overtime: true,
+      show_zzp_badge: true,
+      show_footer: true,
+      footer_text: null,
+      show_page_numbers: true,
+    };
 
-    toast({
-      title: 'PDF downloaden',
-      description: 'De dagstaat wordt gedownload als PDF',
+    // Helper function to add footer
+    const addFooter = (pageNum: number, totalPages: number) => {
+      if (config.show_footer || config.show_page_numbers) {
+        doc.setFontSize(config.small_font_size);
+        doc.setFont('helvetica', 'normal');
+        const footerY = pageHeight - 10;
+
+        if (config.show_footer && config.footer_text) {
+          doc.text(config.footer_text, 15, footerY);
+        }
+
+        if (config.show_page_numbers) {
+          doc.text(`Pagina ${pageNum} van ${totalPages}`, pageWidth - 15, footerY, { align: 'right' });
+        }
+      }
+    };
+
+    // Title
+    doc.setFontSize(config.title_font_size);
+    doc.setFont('helvetica', 'bold');
+    doc.text(config.pdf_title, pageWidth / 2, yPos, { align: 'center' });
+    yPos += 10;
+
+    // Date
+    doc.setFontSize(config.header_font_size);
+    doc.setFont('helvetica', 'normal');
+    doc.text(format(new Date(timesheet.date), 'EEEE d MMMM yyyy', { locale: nl }), pageWidth / 2, yPos, { align: 'center' });
+    yPos += 15;
+
+    // Location info
+    doc.setFontSize(config.body_font_size);
+    doc.text(`${config.label_client}: ${timesheet.location.project.client.name}`, 15, yPos);
+    yPos += 6;
+    doc.text(`${config.label_project}: ${timesheet.location.project.name}`, 15, yPos);
+    yPos += 6;
+    doc.text(`${config.label_location}: ${timesheet.location.name}`, 15, yPos);
+    yPos += 6;
+
+    const statusLabel = timesheet.status === 'SUBMITTED'
+      ? config.status_submitted
+      : timesheet.status === 'LOCKED'
+        ? config.status_locked
+        : config.status_draft;
+    doc.text(`${config.label_status}: ${statusLabel}`, 15, yPos);
+    yPos += 12;
+
+    // Workers header
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(config.header_font_size - 2);
+    doc.text(config.worker_section_title, 15, yPos);
+    yPos += 8;
+
+    // Calculate totals
+    let totalCost = 0;
+    let totalHours = 0;
+
+    // Workers
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(config.body_font_size);
+    timesheet.timesheet_entries.forEach((entry: any, idx: number) => {
+      if (yPos > 260) {
+        doc.addPage();
+        yPos = 20;
+      }
+
+      const isZZP = entry.zzp || entry.staff.zzp === 'true';
+      const hourlyRate = isZZP ? config.zzp_hourly_rate : config.regular_hourly_rate;
+      const entryCost = entry.hours_decimal * hourlyRate;
+
+      if (config.show_costs) {
+        totalCost += entryCost;
+      }
+      totalHours += entry.hours_decimal;
+
+      doc.setFont('helvetica', 'bold');
+      let workerText = `${idx + 1}. ${entry.staff.full_name}`;
+      if (isZZP && config.show_zzp_badge) {
+        workerText += ' (ZZP)';
+      }
+      doc.text(workerText, 15, yPos);
+      yPos += 5;
+
+      doc.setFont('helvetica', 'normal');
+      doc.text(`${config.label_function}: ${entry.function.label}`, 20, yPos);
+      yPos += 5;
+
+      // Hours and break info
+      let hoursBreakText = `${config.label_hours}: ${entry.hours_decimal}u`;
+      if (config.show_break_minutes) {
+        hoursBreakText += ` | ${config.label_break}: ${entry.break_minutes} min`;
+      }
+      doc.text(hoursBreakText, 20, yPos);
+      yPos += 5;
+
+      // Pricing info (conditional)
+      if (config.show_rates || config.show_costs) {
+        doc.setFont('helvetica', 'bold');
+        let pricingText = '';
+        if (config.show_rates) {
+          pricingText += `${config.label_rate}: €${hourlyRate}/u`;
+        }
+        if (config.show_costs) {
+          if (pricingText) pricingText += ' | ';
+          pricingText += `${config.label_cost}: €${entryCost.toFixed(2)}`;
+        }
+        if (pricingText) {
+          doc.text(pricingText, 20, yPos);
+          yPos += 5;
+        }
+        doc.setFont('helvetica', 'normal');
+      }
+
+      // Overtime info (conditional)
+      if (entry.overtime_enabled && config.show_overtime) {
+        doc.text(`${config.label_overtime}: ${entry.overtime_day} - ${entry.overtime_hours}u`, 20, yPos);
+        yPos += 5;
+      }
+
+      // Notes
+      if (entry.notes) {
+        doc.setFontSize(config.small_font_size);
+        doc.text(`${config.label_notes}: ${entry.notes}`, 20, yPos);
+        yPos += 5;
+        doc.setFontSize(config.body_font_size);
+      }
+
+      yPos += 3;
     });
+
+    // Total summary
+    yPos += 5;
+    if (yPos > 260) {
+      doc.addPage();
+      yPos = 20;
+    }
+
+    doc.setLineWidth(0.5);
+    doc.line(15, yPos, pageWidth - 15, yPos);
+    yPos += 8;
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(config.header_font_size - 3);
+    doc.text(config.total_section_title, 15, yPos);
+    yPos += 7;
+
+    doc.setFontSize(config.body_font_size);
+    doc.text(`${config.label_total_hours}: ${totalHours.toFixed(2)}u`, 15, yPos);
+    yPos += 6;
+
+    if (config.show_costs) {
+      doc.setFontSize(config.header_font_size - 2);
+      doc.text(`${config.label_total_cost}: €${totalCost.toFixed(2)}`, 15, yPos);
+      yPos += 10;
+    }
+
+    // Notes
+    if (timesheet.notes) {
+      yPos += 5;
+      if (yPos > 260) {
+        doc.addPage();
+        yPos = 20;
+      }
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(config.body_font_size);
+      doc.text(config.notes_section_title, 15, yPos);
+      yPos += 6;
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(config.body_font_size - 1);
+      const splitNotes = doc.splitTextToSize(timesheet.notes, pageWidth - 30);
+      doc.text(splitNotes, 15, yPos);
+    }
+
+    // Add footer to all pages (we'll do this at the end after knowing total pages)
+    const totalPages = doc.getNumberOfPages();
+    for (let i = 1; i <= totalPages; i++) {
+      doc.setPage(i);
+      addFooter(i, totalPages);
+    }
+
+    return doc;
+  };
+
+  const handleViewPDF = () => {
+    try {
+      // Clean up previous blob URL if exists
+      if (pdfBlobUrl) {
+        URL.revokeObjectURL(pdfBlobUrl);
+      }
+
+      // Generate PDF
+      const doc = generatePDF();
+      const pdfBlob = doc.output('blob');
+      const blobUrl = URL.createObjectURL(pdfBlob);
+
+      setPdfBlobUrl(blobUrl);
+      setPdfPreviewOpen(true);
+    } catch (error: any) {
+      console.error('Error generating PDF:', error);
+      toast({
+        title: 'Fout bij PDF genereren',
+        description: error.message || 'Er is een fout opgetreden bij het genereren van de PDF',
+        variant: 'destructive',
+      });
+    }
+  };
+
+  const handleDownloadPDF = () => {
+    try {
+      // Generate PDF
+      const doc = generatePDF();
+      const dateStr = format(new Date(timesheet.date), 'yyyy-MM-dd');
+
+      // Download
+      doc.save(`dagstaat_${dateStr}.pdf`);
+
+      toast({
+        title: 'PDF downloaden',
+        description: 'De dagstaat wordt gedownload als PDF',
+      });
+    } catch (error: any) {
+      console.error('Error downloading PDF:', error);
+      toast({
+        title: 'Fout bij downloaden',
+        description: error.message || 'Er is een fout opgetreden bij het downloaden van de PDF',
+        variant: 'destructive',
+      });
+    }
   };
 
   const handleEmailPDF = async () => {
@@ -496,12 +795,9 @@ const TimesheetDetail = ({ timesheetId, onBack, onEdit }: TimesheetDetailProps) 
     setSendingEmail(true);
 
     try {
-      // Read PDF file and convert to base64
-      const dateStr = format(new Date(timesheet.date), 'yyyy-MM-dd');
-      const pdfUrl = `/dagstaat_${dateStr}.pdf`;
-
-      const response = await fetch(pdfUrl);
-      const blob = await response.blob();
+      // Generate PDF and convert to base64
+      const doc = generatePDF();
+      const pdfBlob = doc.output('blob');
       const reader = new FileReader();
 
       const pdfBase64 = await new Promise<string>((resolve, reject) => {
@@ -510,7 +806,7 @@ const TimesheetDetail = ({ timesheetId, onBack, onEdit }: TimesheetDetailProps) 
           resolve(base64String.split(',')[1]); // Remove data:application/pdf;base64, prefix
         };
         reader.onerror = reject;
-        reader.readAsDataURL(blob);
+        reader.readAsDataURL(pdfBlob);
       });
 
       // Prepare timesheet data
@@ -519,7 +815,7 @@ const TimesheetDetail = ({ timesheetId, onBack, onEdit }: TimesheetDetailProps) 
         client: timesheet.location.project.client.name,
         project: timesheet.location.project.name,
         location: timesheet.location.name,
-        status: timesheet.status === 'SUBMITTED' ? 'Opgeslagen' : timesheet.status === 'LOCKED' ? 'Vergrendeld' : 'Concept',
+        status: timesheet.status === 'SUBMITTED' ? 'Opgeslagen' : timesheet.status === 'LOCKED' ? 'Goedgekeurd' : 'Concept',
         notes: timesheet.notes || '',
         workers: timesheet.timesheet_entries.map((entry: any) => ({
           name: entry.staff.full_name,
@@ -528,6 +824,7 @@ const TimesheetDetail = ({ timesheetId, onBack, onEdit }: TimesheetDetailProps) 
           break: entry.break_minutes,
           overtime: entry.overtime_enabled ? `${entry.overtime_day}: ${entry.overtime_hours} uur` : null,
           notes: entry.notes || '',
+          zzp: entry.zzp || entry.staff.zzp === 'true',
         })),
         equipment: timesheet.machine_usage
           .filter((usage: any) => !usage.timesheet_entry_id)
@@ -587,6 +884,7 @@ const TimesheetDetail = ({ timesheetId, onBack, onEdit }: TimesheetDetailProps) 
 
       // Check if email already exists
       const { data: existing } = await supabase
+        .schema('kantoor')
         .from('saved_emails')
         .select('id, usage_count')
         .eq('email', email)
@@ -595,12 +893,14 @@ const TimesheetDetail = ({ timesheetId, onBack, onEdit }: TimesheetDetailProps) 
       if (existing) {
         // Update usage count
         await supabase
+          .schema('kantoor')
           .from('saved_emails')
           .update({ usage_count: (existing.usage_count || 0) + 1 })
           .eq('id', existing.id);
       } else {
         // Insert new email
         const { data: newEmail } = await supabase
+          .schema('kantoor')
           .from('saved_emails')
           .insert({
             email,
@@ -662,8 +962,9 @@ const TimesheetDetail = ({ timesheetId, onBack, onEdit }: TimesheetDetailProps) 
           <div className="flex gap-2">
             <Button
               variant="outline"
-              onClick={() => setPdfPreviewOpen(true)}
+              onClick={handleViewPDF}
               className="gap-2"
+              type="button"
             >
               <Eye className="h-4 w-4" />
               Bekijk PDF
@@ -791,7 +1092,15 @@ const TimesheetDetail = ({ timesheetId, onBack, onEdit }: TimesheetDetailProps) 
                 <div key={entry.id} className="border rounded-lg p-4">
                   <div className="flex items-start justify-between mb-2">
                     <div>
-                      <p className="font-medium">{entry.staff.full_name}</p>
+                      <div className="flex items-center gap-2">
+                        <p className="font-medium">{entry.staff.full_name}</p>
+                        {(entry.zzp || entry.staff.zzp === 'true') && (
+                          <Badge variant="outline" className="text-[10px] px-1.5 py-0 h-5 gap-1">
+                            <Building2 className="h-3 w-3" />
+                            ZZP
+                          </Badge>
+                        )}
+                      </div>
                       <p className="text-sm text-muted-foreground">{entry.function.label}</p>
                     </div>
                     <Badge variant="outline">{idx + 1}</Badge>
@@ -1142,11 +1451,17 @@ const TimesheetDetail = ({ timesheetId, onBack, onEdit }: TimesheetDetailProps) 
             </div>
           </DialogHeader>
           <div className="flex-1 overflow-hidden">
-            <iframe
-              src={`/dagstaat_${format(new Date(timesheet.date), 'yyyy-MM-dd')}.pdf#toolbar=1&navpanes=0&scrollbar=1&view=FitH`}
-              className="w-full h-full"
-              title="PDF Preview"
-            />
+            {pdfBlobUrl ? (
+              <iframe
+                src={`${pdfBlobUrl}#toolbar=1&navpanes=0&scrollbar=1&view=FitH`}
+                className="w-full h-full"
+                title="PDF Preview"
+              />
+            ) : (
+              <div className="flex items-center justify-center h-full">
+                <Loader2 className="h-8 w-8 animate-spin text-primary" />
+              </div>
+            )}
           </div>
         </DialogContent>
       </Dialog>

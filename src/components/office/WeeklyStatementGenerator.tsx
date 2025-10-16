@@ -2,15 +2,24 @@ import { useState, useEffect } from 'react';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Card } from '@/components/ui/card';
+import { Card, CardContent } from '@/components/ui/card';
+import { Badge } from '@/components/ui/badge';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { useToast } from '@/hooks/use-toast';
 import { supabase } from '@/integrations/supabase/client';
-import { Loader2, Plus, Building2, Calendar } from 'lucide-react';
+import { Loader2, Plus, Building2, Calendar, AlertTriangle, CheckCircle2, X, FileText } from 'lucide-react';
 import { getWeek, getYear, startOfWeek, endOfWeek, format } from 'date-fns';
 import { nl } from 'date-fns/locale';
+import { updateTimesheetStatus } from '@/lib/api';
 
 interface WeeklyStatementGeneratorProps {
   onSuccess: () => void;
+  preFill?: {
+    projectId: string;
+    year: number;
+    weekNumber: number;
+  } | null;
+  onClearPreFill?: () => void;
 }
 
 interface Project {
@@ -21,11 +30,24 @@ interface Project {
   };
 }
 
-const WeeklyStatementGenerator = ({ onSuccess }: WeeklyStatementGeneratorProps) => {
+interface TimesheetPreview {
+  id: string;
+  date: string;
+  status: string;
+  foreman_name: string;
+  location_name: string;
+  total_hours: number;
+  total_entries: number;
+}
+
+const WeeklyStatementGenerator = ({ onSuccess, preFill, onClearPreFill }: WeeklyStatementGeneratorProps) => {
   const { toast } = useToast();
   const [loading, setLoading] = useState(false);
   const [projects, setProjects] = useState<Project[]>([]);
   const [loadingProjects, setLoadingProjects] = useState(true);
+  const [previewTimesheets, setPreviewTimesheets] = useState<TimesheetPreview[]>([]);
+  const [loadingPreview, setLoadingPreview] = useState(false);
+  const [approvingIds, setApprovingIds] = useState<Set<string>>(new Set());
 
   const [projectId, setProjectId] = useState('');
   const [year, setYear] = useState(getYear(new Date()).toString());
@@ -34,6 +56,24 @@ const WeeklyStatementGenerator = ({ onSuccess }: WeeklyStatementGeneratorProps) 
   useEffect(() => {
     fetchProjects();
   }, []);
+
+  // Handle preFill data
+  useEffect(() => {
+    if (preFill) {
+      setProjectId(preFill.projectId);
+      setYear(preFill.year.toString());
+      setWeekNumber(preFill.weekNumber.toString());
+    }
+  }, [preFill]);
+
+  // Load preview when project, year, or week changes
+  useEffect(() => {
+    if (projectId && year && weekNumber) {
+      loadPreviewTimesheets();
+    } else {
+      setPreviewTimesheets([]);
+    }
+  }, [projectId, year, weekNumber]);
 
   const fetchProjects = async () => {
     setLoadingProjects(true);
@@ -59,6 +99,117 @@ const WeeklyStatementGenerator = ({ onSuccess }: WeeklyStatementGeneratorProps) 
       });
     } finally {
       setLoadingProjects(false);
+    }
+  };
+
+  const loadPreviewTimesheets = async () => {
+    if (!projectId || !year || !weekNumber) return;
+
+    setLoadingPreview(true);
+    try {
+      const yearNum = parseInt(year);
+      const weekNum = parseInt(weekNumber);
+
+      // Calculate week dates
+      const { weekStart, weekEnd } = calculateWeekDates(yearNum, weekNum);
+
+      // Fetch locations for this project
+      const { data: locations, error: locationsError } = await supabase
+        .from('locations')
+        .select('id, name')
+        .eq('project_id', projectId);
+
+      if (locationsError) throw locationsError;
+
+      const locationIds = locations?.map(l => l.id) || [];
+
+      if (locationIds.length === 0) {
+        setPreviewTimesheets([]);
+        return;
+      }
+
+      // Fetch timesheets for this week
+      const { data: timesheets, error: timesheetsError } = await supabase
+        .from('timesheets')
+        .select(`
+          id,
+          date,
+          status,
+          location_id,
+          foreman:staff!timesheets_foreman_id_fkey(full_name),
+          timesheet_entries!timesheet_entries_timesheet_id_fkey(
+            hours_decimal
+          )
+        `)
+        .in('location_id', locationIds)
+        .gte('date', weekStart)
+        .lte('date', weekEnd)
+        .in('status', ['SUBMITTED', 'LOCKED'])
+        .order('date');
+
+      if (timesheetsError) throw timesheetsError;
+
+      // Transform to preview format
+      const locationMap = new Map(locations?.map(l => [l.id, l.name]) || []);
+
+      const preview: TimesheetPreview[] = (timesheets || []).map((ts: any) => {
+        const totalHours = ts.timesheet_entries?.reduce(
+          (sum: number, entry: any) => sum + (entry.hours_decimal || 0),
+          0
+        ) || 0;
+
+        return {
+          id: ts.id,
+          date: ts.date,
+          status: ts.status,
+          foreman_name: ts.foreman?.full_name || 'Onbekend',
+          location_name: locationMap.get(ts.location_id) || 'Onbekend',
+          total_hours: totalHours,
+          total_entries: ts.timesheet_entries?.length || 0,
+        };
+      });
+
+      setPreviewTimesheets(preview);
+    } catch (error: any) {
+      console.error('Error loading preview:', error);
+      setPreviewTimesheets([]);
+    } finally {
+      setLoadingPreview(false);
+    }
+  };
+
+  const handleApproveTimesheet = async (timesheetId: string) => {
+    // Prevent double-approval
+    if (approvingIds.has(timesheetId)) return;
+
+    setApprovingIds((prev) => new Set(prev).add(timesheetId));
+
+    try {
+      await updateTimesheetStatus(timesheetId, 'LOCKED');
+
+      toast({
+        title: 'Dagstaat goedgekeurd',
+        description: 'De dagstaat is goedgekeurd',
+      });
+
+      // Refresh preview
+      await loadPreviewTimesheets();
+
+      // Trigger parent refresh to update statements overview
+      onSuccess();
+    } catch (err: any) {
+      console.error('Error approving timesheet:', err);
+      toast({
+        title: 'Fout bij goedkeuren',
+        description: err.message || 'Kon dagstaat niet goedkeuren',
+        variant: 'destructive',
+      });
+    } finally {
+      setApprovingIds((prev) => {
+        const next = new Set(prev);
+        next.delete(timesheetId);
+        return next;
+      });
     }
   };
 
@@ -163,8 +314,8 @@ const WeeklyStatementGenerator = ({ onSuccess }: WeeklyStatementGeneratorProps) 
 
       if (!timesheets || timesheets.length === 0) {
         toast({
-          title: 'Geen vergrendelde dagstaten',
-          description: `Er zijn geen vergrendelde dagstaten voor week ${weekNum} van ${yearNum}`,
+          title: 'Geen goedgekeurde dagstaten',
+          description: `Er zijn geen goedgekeurde dagstaten voor week ${weekNum} van ${yearNum}`,
           variant: 'destructive',
         });
         return;
@@ -172,10 +323,17 @@ const WeeklyStatementGenerator = ({ onSuccess }: WeeklyStatementGeneratorProps) 
 
       const timesheetIds = timesheets.map(t => t.id);
 
-      // Fetch timesheet entries separately
+      // Fetch timesheet entries with staff ZZP status
       const { data: entries, error: entriesError } = await supabase
         .from('timesheet_entries')
-        .select('id, timesheet_id, staff_id, function_id, hours_decimal')
+        .select(`
+          id,
+          timesheet_id,
+          staff_id,
+          function_id,
+          hours_decimal,
+          staff:staff(zzp)
+        `)
         .in('timesheet_id', timesheetIds);
 
       if (entriesError) throw entriesError;
@@ -209,15 +367,20 @@ const WeeklyStatementGenerator = ({ onSuccess }: WeeklyStatementGeneratorProps) 
             // Fetch rate for this function
             if (entry.function_id) {
               try {
-                // Find the original timesheet to get the date
-                const originalTimesheet = timesheets.find(t => t.id === timesheet.id);
-                const { data: rate } = await supabase.rpc('get_function_rate', {
-                  _function_id: entry.function_id,
-                  _project_id: projectId,
-                  _rate_date: originalTimesheet?.date,
+                // Determine if this is a ZZP worker
+                const isZzp = entry.staff?.zzp === 'true' || entry.staff?.zzp === true;
+
+                // Use the new kantoor.get_hourly_rate function that supports ZZP rates
+                const { data: rate, error: rateError } = await supabase.rpc('get_hourly_rate', {
+                  p_function_id: entry.function_id,
+                  p_is_zzp: isZzp,
+                  p_scope: 'PROJECT',
+                  p_scope_id: projectId,
                 });
 
-                if (rate) {
+                if (rateError) {
+                  console.warn('Failed to fetch rate for entry:', rateError);
+                } else if (rate) {
                   totalStaffCosts += (entry.hours_decimal || 0) * rate;
                 }
               } catch (err) {
@@ -316,8 +479,24 @@ const WeeklyStatementGenerator = ({ onSuccess }: WeeklyStatementGeneratorProps) 
     );
   }
 
+  const hasUnlockedTimesheets = previewTimesheets.some(ts => ts.status === 'SUBMITTED');
+  const allLocked = previewTimesheets.every(ts => ts.status === 'LOCKED');
+  const totalPreviewHours = previewTimesheets.reduce((sum, ts) => sum + ts.total_hours, 0);
+
   return (
     <div className="space-y-4">
+      {preFill && (
+        <Alert>
+          <CheckCircle2 className="h-4 w-4" />
+          <AlertDescription className="flex items-center justify-between">
+            <span>Pre-filled met geselecteerde week uit dagstaten overzicht</span>
+            <Button variant="ghost" size="sm" onClick={onClearPreFill}>
+              <X className="h-4 w-4" />
+              Wissen
+            </Button>
+          </AlertDescription>
+        </Alert>
+      )}
       <Card className="p-4 bg-muted/30">
         <h3 className="font-semibold mb-4 flex items-center gap-2">
           <Plus className="h-5 w-5" />
@@ -388,6 +567,119 @@ const WeeklyStatementGenerator = ({ onSuccess }: WeeklyStatementGeneratorProps) 
           Afrekenstaat Aanmaken
         </Button>
       </Card>
+
+      {/* Preview Section */}
+      {projectId && year && weekNumber && (
+        <Card className="p-4">
+          <div className="flex items-center justify-between mb-4">
+            <h3 className="font-semibold flex items-center gap-2">
+              <FileText className="h-5 w-5" />
+              Preview Dagstaten
+            </h3>
+            {loadingPreview && <Loader2 className="h-4 w-4 animate-spin" />}
+          </div>
+
+          {/* Warning for unlocked timesheets */}
+          {hasUnlockedTimesheets && (
+            <Alert variant="destructive" className="mb-4">
+              <AlertTriangle className="h-4 w-4" />
+              <AlertDescription>
+                Er zijn nog dagstaten die niet goedgekeurd zijn. Alleen goedgekeurde dagstaten worden opgenomen in de afrekenstaat.
+              </AlertDescription>
+            </Alert>
+          )}
+
+          {/* No timesheets found */}
+          {!loadingPreview && previewTimesheets.length === 0 && (
+            <Alert>
+              <AlertTriangle className="h-4 w-4" />
+              <AlertDescription>
+                Geen dagstaten gevonden voor deze week. Controleer of er dagstaten zijn ingediend voor dit project in de geselecteerde week.
+              </AlertDescription>
+            </Alert>
+          )}
+
+          {/* Summary */}
+          {previewTimesheets.length > 0 && (
+            <>
+              <div className="grid grid-cols-3 gap-4 mb-4 p-3 bg-muted/50 rounded-lg">
+                <div>
+                  <div className="text-sm text-muted-foreground">Totaal Dagstaten</div>
+                  <div className="text-2xl font-bold">{previewTimesheets.length}</div>
+                </div>
+                <div>
+                  <div className="text-sm text-muted-foreground">Totaal Uren</div>
+                  <div className="text-2xl font-bold">{totalPreviewHours.toFixed(1)}</div>
+                </div>
+                <div>
+                  <div className="text-sm text-muted-foreground">Status</div>
+                  <div className="text-2xl font-bold">
+                    {allLocked ? (
+                      <Badge className="bg-success text-success-foreground">
+                        <CheckCircle2 className="h-4 w-4 mr-1" />
+                        Klaar
+                      </Badge>
+                    ) : (
+                      <Badge variant="outline" className="bg-warning text-warning-foreground">
+                        {previewTimesheets.filter(ts => ts.status === 'LOCKED').length} / {previewTimesheets.length} Goedgekeurd
+                      </Badge>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {/* Timesheet list */}
+              <div className="space-y-2">
+                {previewTimesheets.map((timesheet) => {
+                  const isApproving = approvingIds.has(timesheet.id);
+
+                  return (
+                    <Card key={timesheet.id} className="p-3 bg-muted/30">
+                      <div className="flex items-center justify-between">
+                        <div className="flex-1">
+                          <div className="flex items-center gap-2">
+                            <Calendar className="h-4 w-4 text-muted-foreground" />
+                            <span className="font-medium">
+                              {format(new Date(timesheet.date), 'EEEE d MMMM', { locale: nl })}
+                            </span>
+                            {timesheet.status === 'LOCKED' ? (
+                              <Badge className="bg-success text-success-foreground text-xs">
+                                <CheckCircle2 className="h-3 w-3 mr-1" />
+                                Goedgekeurd
+                              </Badge>
+                            ) : (
+                              <Badge
+                                variant="outline"
+                                className="bg-warning text-warning-foreground text-xs cursor-pointer hover:bg-warning/80 transition-colors"
+                                onClick={() => handleApproveTimesheet(timesheet.id)}
+                              >
+                                {isApproving ? (
+                                  <>
+                                    <Loader2 className="h-3 w-3 mr-1 animate-spin" />
+                                    Bezig...
+                                  </>
+                                ) : (
+                                  <>
+                                    <AlertTriangle className="h-3 w-3 mr-1" />
+                                    Nog goedkeuren
+                                  </>
+                                )}
+                              </Badge>
+                            )}
+                          </div>
+                          <div className="text-sm text-muted-foreground mt-1">
+                            {timesheet.foreman_name} • {timesheet.location_name} • {timesheet.total_entries} medewerker{timesheet.total_entries !== 1 ? 's' : ''} • {timesheet.total_hours.toFixed(1)}u
+                          </div>
+                        </div>
+                      </div>
+                    </Card>
+                  );
+                })}
+              </div>
+            </>
+          )}
+        </Card>
+      )}
     </div>
   );
 };

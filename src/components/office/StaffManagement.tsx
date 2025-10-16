@@ -95,7 +95,7 @@ const StaffManagement = () => {
 
   const handleEdit = (staffMember: Staff) => {
     setSelectedStaff(staffMember);
-    setIsZZP(!!staffMember.zzp);
+    setIsZZP(staffMember.zzp === 'true'); // Explicitly check for 'true' string
     setFormData({
       full_name: staffMember.full_name,
       email: staffMember.email || '',
@@ -155,12 +155,12 @@ const StaffManagement = () => {
 
       // Only include ZZP fields if isZZP is true
       if (isZZP) {
-        dataToSave.zzp = 'YES'; // Set to 'YES' to indicate this is a ZZP'er
+        dataToSave.zzp = 'true'; // Set to 'true' to indicate this is a ZZP'er (matches migration expectations)
         dataToSave.zzp_company_name = formData.zzp_company_name.trim() || null;
         dataToSave.zzp_kvk = formData.zzp_kvk.trim() || null;
         dataToSave.zzp_btw = formData.zzp_btw.trim() || null;
       } else {
-        dataToSave.zzp = null;
+        dataToSave.zzp = 'false'; // Set to 'false' for non-ZZP employees (consistent with database schema)
         dataToSave.zzp_company_name = null;
         dataToSave.zzp_kvk = null;
         dataToSave.zzp_btw = null;
@@ -260,9 +260,10 @@ const StaffManagement = () => {
   };
 
   const filteredStaff = staff.filter(member => {
-    // Type filter
-    if (filterType === 'employee' && member.zzp) return false;
-    if (filterType === 'zzp' && !member.zzp) return false;
+    // Type filter - explicitly check for 'true' string since zzp is stored as 'true'/'false' string
+    const isZZP = member.zzp === 'true';
+    if (filterType === 'employee' && isZZP) return false;
+    if (filterType === 'zzp' && !isZZP) return false;
 
     // Search filter
     if (searchTerm) {
@@ -373,7 +374,7 @@ const StaffManagement = () => {
                     {member.full_name}
                   </TableCell>
                   <TableCell>
-                    {member.zzp ? (
+                    {member.zzp === 'true' ? (
                       <Badge variant="default" className="gap-1">
                         <Building2 className="h-3 w-3" />
                         ZZP

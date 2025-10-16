@@ -26,6 +26,7 @@ import {
 } from 'lucide-react';
 import { format } from 'date-fns';
 import { nl } from 'date-fns/locale';
+import NextStepNotification from '@/components/ui/next-step-notification';
 
 interface WeeklyStatementDetailProps {
   statementId: string;
@@ -98,6 +99,7 @@ const WeeklyStatementDetail = ({
   const [timesheets, setTimesheets] = useState<Timesheet[]>([]);
   const [pin, setPin] = useState('');
   const [approving, setApproving] = useState(false);
+  const [showNextStepNotification, setShowNextStepNotification] = useState(false);
 
   useEffect(() => {
     if (open && statementId) {
@@ -298,6 +300,12 @@ const WeeklyStatementDetail = ({
 
       setPin('');
       onOpenChange(false);
+
+      // Show next step notification after dialog closes
+      setTimeout(() => {
+        setShowNextStepNotification(true);
+      }, 300);
+
       if (onApproved) onApproved();
     } catch (err: any) {
       console.error('Error approving statement:', err);
@@ -322,11 +330,11 @@ const WeeklyStatementDetail = ({
   const getStatusBadge = (status: Statement['status']) => {
     switch (status) {
       case 'DRAFT':
-        return <Badge variant="secondary">Concept</Badge>;
+        return <Badge className="bg-orange-500 text-white hover:bg-orange-600">Concept</Badge>;
       case 'APPROVED':
-        return <Badge className="bg-success text-success-foreground">Goedgekeurd</Badge>;
+        return <Badge className="bg-green-600 text-white hover:bg-green-700">Goedgekeurd</Badge>;
       case 'SENT':
-        return <Badge className="bg-info text-info-foreground">Verzonden</Badge>;
+        return <Badge className="bg-blue-500 text-white hover:bg-blue-600">Verzonden</Badge>;
       case 'PAID':
         return <Badge className="bg-primary text-primary-foreground">Betaald</Badge>;
       default:
@@ -559,6 +567,15 @@ const WeeklyStatementDetail = ({
           </Tabs>
         ) : null}
       </DialogContent>
+
+      {/* Next Step Notification */}
+      <NextStepNotification
+        show={showNextStepNotification}
+        onClose={() => setShowNextStepNotification(false)}
+        title="Afrekenstaat goedgekeurd!"
+        message="De afrekenstaat is succesvol goedgekeurd. De volgende stap is het verzenden naar de klant (binnenkort beschikbaar)."
+        storageKey="hide-weekly-statement-next-step"
+      />
     </Dialog>
   );
 };

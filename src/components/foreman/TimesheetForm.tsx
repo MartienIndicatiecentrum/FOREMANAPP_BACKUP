@@ -9,7 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { useToast } from '@/hooks/use-toast';
-import { Plus, Trash2, Save, Send, Loader2, AlertTriangle, Check, Pencil, Building2 } from 'lucide-react';
+import { Plus, Trash2, Save, Send, Loader2, AlertTriangle, Check, Pencil, Building2, UserPlus } from 'lucide-react';
 import { Separator } from '@/components/ui/separator';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
@@ -28,6 +28,14 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { Switch } from '@/components/ui/switch';
 
 interface Location {
   id: string;
@@ -65,6 +73,7 @@ interface TimesheetEntry {
   overtime_day?: string;
   overtime_hours?: number;
   custom_staff_name?: string; // Voor handmatig ingevoerde namen
+  zzp?: boolean; // ZZP status voor deze medewerker
   // Per medewerker overuren en machines
   overtimeHours?: OvertimeHours[];
   machineUsages?: MachineUsage[];
@@ -153,6 +162,7 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
   const [tempOvertimeHours, setTempOvertimeHours] = useState<number>(0);
   const [tempOvertimeEnabled, setTempOvertimeEnabled] = useState<boolean>(false);
   const [tempNotesEnabled, setTempNotesEnabled] = useState<boolean>(false);
+  const [tempIsZzp, setTempIsZzp] = useState<boolean>(false);
   const [lastAddedStaffName, setLastAddedStaffName] = useState<string>('');
   const [showMachineConfirm, setShowMachineConfirm] = useState(false);
   const [showMachineSuccess, setShowMachineSuccess] = useState(false);
@@ -167,6 +177,9 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
   const [showOvertimeHoursConfirm, setShowOvertimeHoursConfirm] = useState(false);
   const [showOvertimeHoursSuccess, setShowOvertimeHoursSuccess] = useState(false);
   const [pendingOvertimeHoursIndex, setPendingOvertimeHoursIndex] = useState<number | null>(null);
+
+  // State voor het toevoegen van nieuwe medewerkers vanuit dropdown
+  const [currentEntryIndex, setCurrentEntryIndex] = useState<number | null>(null);
   const [showDeleteEntryConfirm, setShowDeleteEntryConfirm] = useState(false);
   const [pendingDeleteEntryIndex, setPendingDeleteEntryIndex] = useState<number | null>(null);
   const [showOvertimeAddConfirm, setShowOvertimeAddConfirm] = useState(false);
@@ -498,7 +511,14 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
       if (error) throw error;
 
       // Voeg nieuwe medewerker toe aan de lijst
-      setStaff([...staff, { id: data.id, full_name: data.full_name }]);
+      const newStaffMember = { id: data.id, full_name: data.full_name, zzp: data.zzp, zzp_company_name: data.zzp_company_name };
+      setStaff([...staff, newStaffMember]);
+
+      // Als de dialog is geopend vanuit een entry dropdown, selecteer de nieuwe medewerker automatisch
+      if (currentEntryIndex !== null) {
+        updateEntry(currentEntryIndex, 'staff_id', data.id);
+        setCurrentEntryIndex(null);
+      }
 
       // Save email if checkbox is checked and email is provided
       if (saveEmailChecked && newStaffEmail.trim()) {
@@ -725,10 +745,15 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
 
       if (timesheetError) throw timesheetError;
 
-      // Fetch entries
+      // Fetch entries with staff data to get ZZP status
       const { data: entriesData, error: entriesError } = await supabase
         .from('v_timesheet_entries')
-        .select('*')
+        .select(`
+          *,
+          staff:staff_id (
+            zzp
+          )
+        `)
         .eq('timesheet_id', id);
 
       if (entriesError) throw entriesError;
@@ -754,8 +779,9 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
       setDate(timesheet.date);
       setLocationId(timesheet.location_id);
       setNotes(timesheet.notes || '');
+
       // Combineer entries met hun specifieke overuren en machines
-      setEntries(entriesData.map(e => {
+      const processedEntries = entriesData.map(e => {
         // Filter overuren voor deze specifieke entry
         const entryOvertimes = overtimeData
           .filter((ot: any) => ot.timesheet_entry_id === e.id)
@@ -778,6 +804,11 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
             confirmed: m.confirmed || false
           }));
 
+        // Bepaal ZZP status: gebruik entry.zzp als die gezet is, anders haal het van de staff
+        const isZzp = e.zzp !== null && e.zzp !== undefined
+          ? e.zzp
+          : ((e as any).staff?.zzp === 'true');
+
         return {
           id: generateUniqueId(), // Genereer nieuw frontend ID
           staff_id: e.staff_id,
@@ -788,12 +819,15 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
           overtime_enabled: e.overtime_enabled || false,
           overtime_day: e.overtime_day || '',
           overtime_hours: e.overtime_hours || 0,
+          zzp: isZzp,
           overtimeHours: entryOvertimes,
           machineUsages: entryMachines,
           showOvertimeSection: entryOvertimes.length > 0,
           showMachineSection: entryMachines.length > 0
         };
-      }));
+      });
+
+      setEntries(processedEntries);
 
       // Set timesheet-level machines (zonder entry koppeling)
       const timesheetLevelMachines = machinesData
@@ -857,6 +891,7 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
       overtime_enabled: false,
       overtime_day: '',
       overtime_hours: 0,
+      zzp: false,
       overtimeHours: [],
       machineUsages: [],
       showOvertimeSection: false,
@@ -889,6 +924,9 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
       setTempOvertimeDay('');
       setTempOvertimeHours(0);
       setTempOvertimeEnabled(false);
+      // Initialiseer ZZP status op basis van geselecteerde medewerker
+      const selectedStaff = staff.find(s => s.id === entry.staff_id);
+      setTempIsZzp(selectedStaff?.zzp === 'true');
       setEntries(newEntries);
       setShowEntryConfirm(true);
       return;
@@ -913,6 +951,7 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
       newEntries[pendingEntryIndex].hours_decimal = tempHours;
       newEntries[pendingEntryIndex].break_minutes = tempBreakMinutes;
       newEntries[pendingEntryIndex].notes = tempEntryNotes;
+      newEntries[pendingEntryIndex].zzp = tempIsZzp;
 
       // Voor nu: sla eerste overtime op in entry voor backwards compatibility
       const firstOvertime = tempOvertimes[0];
@@ -961,6 +1000,7 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
     setTempOvertimeEnabled(false);
     setTempHoursConfirmed(false);
     setTempBreakConfirmed(false);
+    setTempIsZzp(false);
     setLastAddedStaffName('');
 
     // Voeg direct een nieuwe lege entry toe
@@ -983,6 +1023,7 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
     setTempOvertimeEnabled(false);
     setTempHoursConfirmed(false);
     setTempBreakConfirmed(false);
+    setTempIsZzp(false);
     setLastAddedStaffName('');
 
     toast({
@@ -1013,6 +1054,7 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
     setTempOvertimeEnabled(false);
     setTempHoursConfirmed(false);
     setTempBreakConfirmed(false);
+    setTempIsZzp(false);
   };
 
   const promptDeleteEntry = (index: number) => {
@@ -1689,17 +1731,24 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
         // Sla entries op en krijg de gegenereerde IDs terug
         const { data: insertedEntries, error: entriesError } = await supabase
           .from('timesheet_entries')
-          .insert(validEntries.map(e => ({
-            staff_id: e.staff_id,
-            function_id: e.function_id,
-            hours_decimal: e.hours_decimal,
-            break_minutes: e.break_minutes,
-            notes: e.notes || '',
-            overtime_enabled: e.overtime_enabled || false,
-            overtime_day: (e.overtime_enabled && e.overtime_day) ? e.overtime_day : null,
-            overtime_hours: (e.overtime_enabled && e.overtime_hours) ? e.overtime_hours : null,
-            timesheet_id: timesheet.id
-          })))
+          .insert(validEntries.map(e => {
+            // Bepaal ZZP status: gebruik entry.zzp als die gezet is, anders haal het van de staff
+            const selectedStaff = staff.find(s => s.id === e.staff_id);
+            const isZzp = e.zzp !== undefined ? e.zzp : (selectedStaff?.zzp === 'true');
+
+            return {
+              staff_id: e.staff_id,
+              function_id: e.function_id,
+              hours_decimal: e.hours_decimal,
+              break_minutes: e.break_minutes,
+              notes: e.notes || '',
+              overtime_enabled: e.overtime_enabled || false,
+              overtime_day: (e.overtime_enabled && e.overtime_day) ? e.overtime_day : null,
+              overtime_hours: (e.overtime_enabled && e.overtime_hours) ? e.overtime_hours : null,
+              zzp: isZzp,
+              timesheet_id: timesheet.id
+            };
+          }))
           .select();
 
         if (entriesError) throw entriesError;
@@ -1768,6 +1817,42 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
             }
           }
         }
+
+        // Update staff ZZP status if changed in timesheet entries
+        // This allows foremans to mark workers as ZZP in the field, which updates the master data
+        let zzpStatusUpdates = 0;
+        const updatedStaffNames: string[] = [];
+
+        for (const entry of validEntries) {
+          const selectedStaff = staff.find(s => s.id === entry.staff_id);
+          if (selectedStaff) {
+            const entryZzpStatus = entry.zzp !== undefined ? entry.zzp : false;
+            const staffZzpStatus = selectedStaff.zzp === 'true';
+
+            // Only update if status has changed
+            if (entryZzpStatus !== staffZzpStatus) {
+              console.log(`🔄 Updating ZZP status for ${selectedStaff.full_name}: ${staffZzpStatus} → ${entryZzpStatus}`);
+              const { error: updateError } = await supabase
+                .from('staff')
+                .update({ zzp: entryZzpStatus ? 'true' : 'false' })
+                .eq('id', entry.staff_id);
+
+              if (updateError) {
+                console.error('Error updating staff ZZP status:', updateError);
+                // Don't throw - this is a nice-to-have feature, not critical
+              } else {
+                console.log(`✅ Successfully updated ZZP status for ${selectedStaff.full_name}`);
+                zzpStatusUpdates++;
+                updatedStaffNames.push(selectedStaff.full_name);
+              }
+            }
+          }
+        }
+
+        // Store update info for toast message
+        if (zzpStatusUpdates > 0) {
+          (window as any).__zzpStatusUpdates = { count: zzpStatusUpdates, names: updatedStaffNames };
+        }
       }
 
       // Insert machine usages op timesheet-niveau (voor backwards compatibility)
@@ -1818,10 +1903,26 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
         if (overtimeError) throw overtimeError;
       }
 
+      // Check if there were ZZP status updates
+      const zzpUpdates = (window as any).__zzpStatusUpdates;
+      let description = submit ? 'De dagstaat is succesvol opgeslagen' : 'De dagstaat is opgeslagen als concept';
+
+      if (zzpUpdates && zzpUpdates.count > 0) {
+        description += `\n\n✓ ZZP-status bijgewerkt voor ${zzpUpdates.count} medewerker${zzpUpdates.count > 1 ? 's' : ''}: ${zzpUpdates.names.join(', ')}`;
+        // Clear the stored data
+        delete (window as any).__zzpStatusUpdates;
+      }
+
       toast({
         title: submit ? 'Dagstaat opgeslagen' : 'Dagstaat opgeslagen als concept',
-        description: submit ? 'De dagstaat is succesvol opgeslagen' : 'De dagstaat is opgeslagen als concept',
+        description,
       });
+
+      // Refresh staff data if ZZP statuses were updated
+      if (zzpUpdates && zzpUpdates.count > 0) {
+        console.log('🔄 Refreshing staff data after ZZP status updates...');
+        await fetchData();
+      }
 
       // Clear localStorage en reset form
       localStorage.removeItem('timesheetFormData');
@@ -2006,14 +2107,21 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
                     <Label>Medewerker</Label>
                     <Select
                       value={entry.staff_id}
-                      onValueChange={(value) => updateEntry(index, 'staff_id', value)}
+                      onValueChange={(value) => {
+                        if (value === '__add_new__') {
+                          setCurrentEntryIndex(index);
+                          setShowNewStaffDialog(true);
+                          return;
+                        }
+                        updateEntry(index, 'staff_id', value);
+                      }}
                     >
                       <SelectTrigger>
                         <SelectValue placeholder="Selecteer medewerker">
                           {entry.staff_id && staff.find(s => s.id === entry.staff_id) && (
                             <div className="flex items-center gap-2">
                               <span>{staff.find(s => s.id === entry.staff_id)?.full_name}</span>
-                              {staff.find(s => s.id === entry.staff_id)?.zzp && (
+                              {staff.find(s => s.id === entry.staff_id)?.zzp === 'true' && (
                                 <Badge variant="outline" className="text-[10px] px-1 py-0 h-4 gap-0.5">
                                   <Building2 className="h-2.5 w-2.5" />
                                   ZZP
@@ -2024,11 +2132,17 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
                         </SelectValue>
                       </SelectTrigger>
                       <SelectContent position="popper" className="max-h-[300px] overflow-y-auto">
+                        <SelectItem value="__add_new__" className="text-primary font-semibold border-b">
+                          <div className="flex items-center gap-2">
+                            <UserPlus className="h-4 w-4" />
+                            <span>Nieuwe medewerker toevoegen</span>
+                          </div>
+                        </SelectItem>
                         {staff.map((s) => (
                           <SelectItem key={s.id} value={s.id}>
                             <div className="flex items-center gap-2">
                               <span>{s.full_name}</span>
-                              {s.zzp && (
+                              {s.zzp === 'true' && (
                                 <Badge variant="outline" className="text-[10px] px-1 py-0 h-4 gap-0.5">
                                   <Building2 className="h-2.5 w-2.5" />
                                   ZZP
@@ -2225,23 +2339,21 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
                     {functions.find(f => f.id === entries[pendingEntryIndex].function_id)?.label || 'Onbekend'}
                   </span>
                 </div>
-                {staff.find(s => s.id === entries[pendingEntryIndex].staff_id)?.zzp && (
-                  <div className="flex items-center gap-2 pt-2 border-t">
-                    <Checkbox
-                      id="zzp-indicator"
-                      checked={true}
-                      disabled
-                      className="data-[state=checked]:bg-blue-600 data-[state=checked]:border-blue-600"
-                    />
-                    <label
-                      htmlFor="zzp-indicator"
-                      className="text-sm font-medium flex items-center gap-1.5 cursor-default"
-                    >
-                      <Building2 className="h-4 w-4 text-blue-600" />
-                      Deze medewerker is een ZZP'er
-                    </label>
-                  </div>
-                )}
+                <div className="flex items-center gap-2 pt-2 border-t">
+                  <Checkbox
+                    id="zzp-checkbox"
+                    checked={tempIsZzp}
+                    onCheckedChange={(checked) => setTempIsZzp(!!checked)}
+                    className="data-[state=checked]:bg-blue-600 data-[state=checked]:border-blue-600"
+                  />
+                  <label
+                    htmlFor="zzp-checkbox"
+                    className="text-sm font-medium flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Building2 className="h-4 w-4 text-blue-600" />
+                    Deze medewerker is een ZZP'er
+                  </label>
+                </div>
               </div>
 
               <div className="space-y-3">
