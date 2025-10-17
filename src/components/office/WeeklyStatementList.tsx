@@ -116,7 +116,21 @@ const WeeklyStatementList = () => {
   const generateWorkOrder = async (statementId: string) => {
     setGeneratingWorkOrder(statementId);
 
+    // Create query timeout to prevent hanging
+    let timedOut = false;
+    const queryTimeout = setTimeout(() => {
+      console.warn('Work order generation timed out after 10 seconds');
+      timedOut = true;
+      setGeneratingWorkOrder(null);
+      toast({
+        title: 'Time-out',
+        description: 'Het aanmaken van de opdrachtbon duurde te lang. Probeer het opnieuw of neem contact op met support.',
+        variant: 'destructive',
+      });
+    }, 10000); // 10 second timeout
+
     try {
+      console.log('Step 1: Fetching weekly statement with client_id...');
       // Get the weekly statement details with client_id
       const { data: statement, error: fetchError } = await supabase
         .from('weekly_statements')
@@ -134,16 +148,24 @@ const WeeklyStatementList = () => {
         .eq('id', statementId)
         .single();
 
+      if (timedOut) {
+        console.warn('Operation completed after timeout - ignoring results');
+        return;
+      }
+
       if (fetchError || !statement) {
         throw new Error(fetchError?.message || 'Kon afrekenstaat niet ophalen');
       }
+      console.log('Step 1: ✓ Weekly statement fetched successfully');
 
       // Extract client_id from nested projects object
       const clientId = (statement.projects as any)?.client_id;
       if (!clientId) {
         throw new Error('Geen klant gekoppeld aan dit project');
       }
+      console.log('Step 2: ✓ Client ID extracted:', clientId);
 
+      console.log('Step 3: Checking for existing work order...');
       // Check if work order already exists
       const { data: existingWorkOrder, error: checkError } = await supabase
         .from('work_orders')
@@ -151,11 +173,17 @@ const WeeklyStatementList = () => {
         .eq('weekly_statement_id', statementId)
         .maybeSingle();
 
+      if (timedOut) {
+        console.warn('Operation completed after timeout - ignoring results');
+        return;
+      }
+
       if (checkError && checkError.code !== 'PGRST116') {
         throw new Error(checkError.message);
       }
 
       if (existingWorkOrder) {
+        clearTimeout(queryTimeout);
         toast({
           title: 'Opdrachtbon bestaat al',
           description: `Er bestaat al een opdrachtbon (${existingWorkOrder.work_order_number}) voor deze afrekenstaat.`,
@@ -163,15 +191,24 @@ const WeeklyStatementList = () => {
         });
         return;
       }
+      console.log('Step 3: ✓ No existing work order found');
 
+      console.log('Step 4: Generating work order number via RPC...');
       // Generate work order number
       const { data: woNumber, error: numberError } = await supabase
         .rpc('generate_work_order_number');
 
+      if (timedOut) {
+        console.warn('Operation completed after timeout - ignoring results');
+        return;
+      }
+
       if (numberError || !woNumber) {
         throw new Error(numberError?.message || 'Kon opdrachtbon nummer niet genereren');
       }
+      console.log('Step 4: ✓ Work order number generated:', woNumber);
 
+      console.log('Step 5: Inserting work order into database...');
       // Create work order
       const { error: insertError } = await supabase
         .from('work_orders')
@@ -179,6 +216,7 @@ const WeeklyStatementList = () => {
           weekly_statement_id: statementId,
           work_order_number: woNumber,
           status: 'DRAFT',
+          project_id: statement.project_id,
           client_id: clientId,
           total_costs: statement.total_costs,
           btw_percentage: statement.btw_percentage,
@@ -186,18 +224,35 @@ const WeeklyStatementList = () => {
           total_including_btw: statement.total_including_btw,
         });
 
+      if (timedOut) {
+        console.warn('Operation completed after timeout - ignoring results');
+        return;
+      }
+
       if (insertError) {
         throw new Error(insertError.message);
       }
+      console.log('Step 5: ✓ Work order inserted successfully');
+
+      clearTimeout(queryTimeout);
 
       toast({
         title: 'Opdrachtbon aangemaakt',
         description: `Opdrachtbon ${woNumber} is succesvol aangemaakt.`,
       });
 
+      console.log('Step 6: Refreshing statements list...');
       // Refresh statements list
       await fetchStatements();
+      console.log('Step 6: ✓ Statements list refreshed');
     } catch (err: any) {
+      clearTimeout(queryTimeout);
+
+      if (timedOut) {
+        console.warn('Error occurred after timeout - already shown to user');
+        return;
+      }
+
       console.error('Error generating work order:', err);
       toast({
         title: 'Fout bij aanmaken opdrachtbon',
@@ -205,7 +260,9 @@ const WeeklyStatementList = () => {
         variant: 'destructive',
       });
     } finally {
-      setGeneratingWorkOrder(null);
+      if (!timedOut) {
+        setGeneratingWorkOrder(null);
+      }
     }
   };
 

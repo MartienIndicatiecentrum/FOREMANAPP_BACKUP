@@ -2,24 +2,26 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react-swc";
 import path from "path";
 import { componentTagger } from "lovable-tagger";
-import { VitePWA } from 'vite-plugin-pwa';
+import { VitePWA } from "vite-plugin-pwa";
 
-// https://vitejs.dev/config/
 export default defineConfig(({ mode }) => ({
   server: {
     host: "::",
     port: 8080,
+    allowedHosts: [".ngrok-free.dev"], // ✅ Allow all ngrok subdomains
   },
+
   plugins: [
     react(),
     mode === "development" && componentTagger(),
     VitePWA({
-      registerType: 'autoUpdate',
-      includeAssets: ['icons/*.png'],
+      registerType: "autoUpdate",
+      includeAssets: ["icons/*.png"],
       manifest: {
         name: "BouwApp - Professioneel Tijdregistratie & Facturatie Systeem",
         short_name: "BouwApp",
-        description: "Professioneel tijdregistratie en facturatie systeem voor de bouw. Snel dagstaten invullen, beheer tarieven en genereer facturen.",
+        description:
+          "Professioneel tijdregistratie en facturatie systeem voor de bouw. Snel dagstaten invullen, beheer tarieven en genereer facturen.",
         start_url: "/",
         display: "standalone",
         background_color: "#f5f8fb",
@@ -28,54 +30,24 @@ export default defineConfig(({ mode }) => ({
         lang: "nl",
         scope: "/",
         icons: [
-          {
-            src: "/icons/icon-72x72.png",
-            sizes: "72x72",
-            type: "image/png",
-            purpose: "any"
-          },
-          {
-            src: "/icons/icon-96x96.png",
-            sizes: "96x96",
-            type: "image/png",
-            purpose: "any"
-          },
-          {
-            src: "/icons/icon-128x128.png",
-            sizes: "128x128",
-            type: "image/png",
-            purpose: "any"
-          },
-          {
-            src: "/icons/icon-144x144.png",
-            sizes: "144x144",
-            type: "image/png",
-            purpose: "any"
-          },
-          {
-            src: "/icons/icon-152x152.png",
-            sizes: "152x152",
-            type: "image/png",
-            purpose: "any"
-          },
+          { src: "/icons/icon-72x72.png", sizes: "72x72", type: "image/png" },
+          { src: "/icons/icon-96x96.png", sizes: "96x96", type: "image/png" },
+          { src: "/icons/icon-128x128.png", sizes: "128x128", type: "image/png" },
+          { src: "/icons/icon-144x144.png", sizes: "144x144", type: "image/png" },
+          { src: "/icons/icon-152x152.png", sizes: "152x152", type: "image/png" },
           {
             src: "/icons/icon-192x192.png",
             sizes: "192x192",
             type: "image/png",
-            purpose: "any maskable"
+            purpose: "any maskable",
           },
-          {
-            src: "/icons/icon-384x384.png",
-            sizes: "384x384",
-            type: "image/png",
-            purpose: "any"
-          },
+          { src: "/icons/icon-384x384.png", sizes: "384x384", type: "image/png" },
           {
             src: "/icons/icon-512x512.png",
             sizes: "512x512",
             type: "image/png",
-            purpose: "any maskable"
-          }
+            purpose: "any maskable",
+          },
         ],
         categories: ["business", "productivity", "utilities"],
         shortcuts: [
@@ -84,104 +56,90 @@ export default defineConfig(({ mode }) => ({
             short_name: "Dagstaat",
             description: "Snel een nieuwe dagstaat aanmaken",
             url: "/foreman?tab=new",
-            icons: [
-              {
-                src: "/icons/icon-192x192.png",
-                sizes: "192x192"
-              }
-            ]
+            icons: [{ src: "/icons/icon-192x192.png", sizes: "192x192" }],
           },
           {
             name: "Overzicht",
             short_name: "Overzicht",
             description: "Bekijk alle dagstaten",
             url: "/foreman?tab=history",
-            icons: [
-              {
-                src: "/icons/icon-192x192.png",
-                sizes: "192x192"
-              }
-            ]
-          }
-        ]
+            icons: [{ src: "/icons/icon-192x192.png", sizes: "192x192" }],
+          },
+        ],
       },
       workbox: {
-        globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
+        globPatterns: ["**/*.{js,css,html,ico,png,svg,woff2}"],
         runtimeCaching: [
           {
             urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
-            handler: 'CacheFirst',
+            handler: "CacheFirst",
             options: {
-              cacheName: 'google-fonts-cache',
+              cacheName: "google-fonts-cache",
               expiration: {
                 maxEntries: 10,
-                maxAgeSeconds: 60 * 60 * 24 * 365 // 1 year
+                maxAgeSeconds: 60 * 60 * 24 * 365, // 1 year
               },
-              cacheableResponse: {
-                statuses: [0, 200]
-              }
-            }
+              cacheableResponse: { statuses: [0, 200] },
+            },
           },
           {
             urlPattern: /^https:\/\/.*\.supabase\.co\/auth\/.*/i,
-            handler: 'NetworkOnly', // Never cache auth requests (login/signup/logout)
+            handler: "NetworkOnly", // Never cache auth requests
           },
           {
             urlPattern: /^https:\/\/.*\.supabase\.co\/.*/i,
-            handler: 'NetworkFirst',
+            handler: "NetworkFirst",
             options: {
-              cacheName: 'supabase-api-cache',
+              cacheName: "supabase-api-cache",
               expiration: {
                 maxEntries: 50,
-                maxAgeSeconds: 60 * 5 // 5 minutes
+                maxAgeSeconds: 60 * 5, // 5 minutes
               },
-              networkTimeoutSeconds: 10
-            }
-          }
+              networkTimeoutSeconds: 10,
+            },
+          },
         ],
-        // Don't cache during development
         skipWaiting: true,
-        clientsClaim: true
+        clientsClaim: true,
       },
       devOptions: {
-        enabled: false, // Disable in development for faster iteration
-        type: 'module'
-      }
-    })
+        enabled: false,
+        type: "module",
+      },
+    }),
   ].filter(Boolean),
+
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "./src"),
     },
   },
+
   build: {
     rollupOptions: {
       output: {
         manualChunks: {
           // React core
-          'react-vendor': ['react', 'react-dom', 'react-router-dom'],
-          // UI library
-          'ui-vendor': [
-            '@radix-ui/react-dialog',
-            '@radix-ui/react-dropdown-menu',
-            '@radix-ui/react-select',
-            '@radix-ui/react-tabs',
-            '@radix-ui/react-toast',
-            '@radix-ui/react-label',
-            '@radix-ui/react-alert-dialog',
+          "react-vendor": ["react", "react-dom", "react-router-dom"],
+          // UI libraries
+          "ui-vendor": [
+            "@radix-ui/react-dialog",
+            "@radix-ui/react-dropdown-menu",
+            "@radix-ui/react-select",
+            "@radix-ui/react-tabs",
+            "@radix-ui/react-toast",
+            "@radix-ui/react-label",
+            "@radix-ui/react-alert-dialog",
           ],
           // Data layer
-          'data-vendor': ['@supabase/supabase-js', '@tanstack/react-query'],
+          "data-vendor": ["@supabase/supabase-js", "@tanstack/react-query"],
           // Utilities
-          'utils-vendor': ['date-fns', 'zod', 'react-hook-form', 'lucide-react'],
+          "utils-vendor": ["date-fns", "zod", "react-hook-form", "lucide-react"],
         },
       },
     },
-    // Target modern browsers for smaller bundle
-    target: 'es2015',
-    // Minify with esbuild (faster than terser)
-    minify: 'esbuild',
-    // Set chunk size warning limit
+    target: "es2015",
+    minify: "esbuild",
     chunkSizeWarningLimit: 500,
   },
 }));

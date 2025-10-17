@@ -30,7 +30,7 @@ interface WorkOrderPDFProps {
   };
   project: {
     name: string;
-    location: string;
+    location?: string;
   };
   client: {
     name: string;

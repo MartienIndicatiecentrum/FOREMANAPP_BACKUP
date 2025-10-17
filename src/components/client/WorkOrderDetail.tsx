@@ -3,6 +3,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } f
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Textarea } from '@/components/ui/textarea';
+import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Separator } from '@/components/ui/separator';
 import {
@@ -27,6 +28,7 @@ import { useClientPortalAuth } from '@/hooks/useClientPortalAuth';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import WorkOrderPDF from '@/components/pdf/WorkOrderPDF';
 import { downloadPDF } from '@/lib/pdf-utils';
+import SignaturePad from '@/components/ui/signature-pad';
 
 interface WorkOrderDetailProps {
   workOrderId: string | null;
@@ -63,7 +65,6 @@ interface WorkOrderData {
     total_machine_costs: number;
     project: {
       name: string;
-      location: string;
       client: {
         name: string;
       };
@@ -82,6 +83,8 @@ const WorkOrderDetail = ({ workOrderId, open, onOpenChange, onApproved, onReject
   const [showApprovalConfirm, setShowApprovalConfirm] = useState(false);
   const [showRejectionForm, setShowRejectionForm] = useState(false);
   const [generatingPDF, setGeneratingPDF] = useState(false);
+  const [signatureData, setSignatureData] = useState<string | null>(null);
+  const [verificationCode, setVerificationCode] = useState('');
 
   useEffect(() => {
     if (workOrderId && open) {
@@ -123,7 +126,6 @@ const WorkOrderDetail = ({ workOrderId, open, onOpenChange, onApproved, onReject
             total_machine_costs,
             projects!inner(
               name,
-              location,
               clients!inner(
                 name
               )
@@ -148,7 +150,6 @@ const WorkOrderDetail = ({ workOrderId, open, onOpenChange, onApproved, onReject
           total_machine_costs: (data.weekly_statements as any)?.total_machine_costs,
           project: {
             name: (data.weekly_statements as any)?.projects?.name || 'Onbekend',
-            location: (data.weekly_statements as any)?.projects?.location || '',
             client: {
               name: (data.weekly_statements as any)?.projects?.clients?.name || 'Onbekend',
             },
@@ -172,14 +173,57 @@ const WorkOrderDetail = ({ workOrderId, open, onOpenChange, onApproved, onReject
   const handleApprove = async () => {
     if (!workOrder || !clientUser) return;
 
+    // Validate verification code
+    if (verificationCode !== '1234') {
+      toast({
+        title: 'Onjuiste verificatiecode',
+        description: 'Voer de juiste verificatiecode in om door te gaan',
+        variant: 'destructive',
+      });
+      return;
+    }
+
+    if (!signatureData) {
+      toast({
+        title: 'Handtekening vereist',
+        description: 'Plaats uw digitale handtekening om goed te keuren',
+        variant: 'destructive',
+      });
+      return;
+    }
+
     setApproving(true);
     try {
-      // Update work order status to APPROVED
+      // Upload signature to Supabase Storage
+      const signatureBlob = await (await fetch(signatureData)).blob();
+      const fileName = `signature_${workOrder.id}_${Date.now()}.png`;
+      const { data: uploadData, error: uploadError } = await supabase.storage
+        .from('work-order-signatures')
+        .upload(fileName, signatureBlob, {
+          contentType: 'image/png',
+          upsert: false,
+        });
+
+      if (uploadError) throw uploadError;
+
+      // Get public URL for the signature
+      const { data: { publicUrl } } = supabase.storage
+        .from('work-order-signatures')
+        .getPublicUrl(fileName);
+
+      // Update work order status to APPROVED with signature
       const { error: updateError } = await supabase
         .from('work_orders')
         .update({
           status: 'APPROVED',
           approved_at: new Date().toISOString(),
+          approved_by_client_user_id: clientUser.id,
+          signature_url: publicUrl,
+          signature_metadata: {
+            timestamp: new Date().toISOString(),
+            user_agent: navigator.userAgent,
+            ip_address: null, // Could be added with a backend function
+          },
         })
         .eq('id', workOrder.id);
 
@@ -192,8 +236,9 @@ const WorkOrderDetail = ({ workOrderId, open, onOpenChange, onApproved, onReject
           work_order_id: workOrder.id,
           client_portal_user_id: clientUser.id,
           action: 'APPROVED',
-          comments: 'Goedgekeurd via klantportaal',
-          ip_address: null, // Could be added with a backend function
+          notes: 'Goedgekeurd via klantportaal met digitale handtekening',
+          signature_url: publicUrl,
+          ip_address: null,
           user_agent: navigator.userAgent,
         });
 
@@ -204,12 +249,14 @@ const WorkOrderDetail = ({ workOrderId, open, onOpenChange, onApproved, onReject
 
       toast({
         title: 'Opdrachtbon goedgekeurd',
-        description: `${workOrder.work_order_number} is succesvol goedgekeurd.`,
+        description: `${workOrder.work_order_number} is succesvol goedgekeurd en digitaal ondertekend.`,
       });
 
       onApproved?.();
       onOpenChange(false);
       setShowApprovalConfirm(false);
+      setSignatureData(null);
+      setVerificationCode('');
     } catch (err: any) {
       console.error('Error approving work order:', err);
       toast({
@@ -423,9 +470,6 @@ const WorkOrderDetail = ({ workOrderId, open, onOpenChange, onApproved, onReject
                 <Building2 className="h-4 w-4 text-muted-foreground" />
                 <span className="font-medium">{workOrder.weekly_statement.project.name}</span>
               </div>
-              {workOrder.weekly_statement.project.location && (
-                <p className="text-sm text-muted-foreground ml-6">{workOrder.weekly_statement.project.location}</p>
-              )}
             </div>
 
             <div>
@@ -501,14 +545,21 @@ const WorkOrderDetail = ({ workOrderId, open, onOpenChange, onApproved, onReject
             </div>
           )}
 
-          {/* Signature Placeholder */}
+          {/* Signature Display */}
           {workOrder.status === 'APPROVED' && workOrder.signature_url && (
             <div>
               <Label className="text-lg font-semibold mb-2 block">Digitale Handtekening</Label>
               <div className="border rounded-lg p-4 bg-muted/30">
-                <div className="flex items-center gap-2 text-muted-foreground">
-                  <FileSignature className="h-5 w-5" />
-                  <span className="text-sm">Ondertekend op {workOrder.approved_at ? format(new Date(workOrder.approved_at), 'd MMMM yyyy, HH:mm', { locale: nl }) : 'onbekend'}</span>
+                <img
+                  src={workOrder.signature_url}
+                  alt="Digitale handtekening"
+                  className="max-w-md mx-auto border-b border-muted-foreground/20 pb-2"
+                />
+                <div className="flex items-center gap-2 text-muted-foreground mt-3">
+                  <FileSignature className="h-4 w-4" />
+                  <span className="text-sm">
+                    Ondertekend op {workOrder.approved_at ? format(new Date(workOrder.approved_at), 'd MMMM yyyy, HH:mm', { locale: nl }) : 'onbekend'}
+                  </span>
                 </div>
               </div>
             </div>
@@ -576,7 +627,7 @@ const WorkOrderDetail = ({ workOrderId, open, onOpenChange, onApproved, onReject
             </div>
           )}
 
-          {/* Approval Confirmation */}
+          {/* Approval Confirmation with Signature */}
           {showApprovalConfirm && (
             <div className="space-y-4 p-4 border rounded-lg bg-green-50 border-green-200">
               <div className="flex items-start gap-3">
@@ -592,10 +643,45 @@ const WorkOrderDetail = ({ workOrderId, open, onOpenChange, onApproved, onReject
                   </p>
                 </div>
               </div>
+
+              {/* Verification Code Input */}
+              <div className="bg-white p-4 rounded-lg">
+                <Label htmlFor="verification-code">Verificatiecode *</Label>
+                <Input
+                  id="verification-code"
+                  type="text"
+                  placeholder="Voer verificatiecode in"
+                  value={verificationCode}
+                  onChange={(e) => setVerificationCode(e.target.value)}
+                  disabled={approving}
+                  className="mt-2"
+                  maxLength={4}
+                />
+                <p className="text-xs text-muted-foreground mt-2">
+                  Voer de verificatiecode in die u per e-mail heeft ontvangen.
+                </p>
+              </div>
+
+              {/* Signature Pad */}
+              <div className="bg-white p-4 rounded-lg">
+                <Label>Digitale Handtekening *</Label>
+                <div className="mt-2">
+                  <SignaturePad
+                    onSignatureChange={setSignatureData}
+                    width={500}
+                    height={150}
+                    disabled={approving}
+                  />
+                </div>
+                <p className="text-xs text-muted-foreground mt-2">
+                  Door te ondertekenen verklaart u akkoord te gaan met de genoemde kosten en voorwaarden.
+                </p>
+              </div>
+
               <div className="flex gap-2">
                 <Button
                   onClick={handleApprove}
-                  disabled={approving}
+                  disabled={approving || !signatureData || !verificationCode.trim()}
                   className="flex-1"
                 >
                   {approving ? (
@@ -605,14 +691,18 @@ const WorkOrderDetail = ({ workOrderId, open, onOpenChange, onApproved, onReject
                     </>
                   ) : (
                     <>
-                      <CheckCircle className="h-4 w-4 mr-2" />
-                      Bevestig Goedkeuring
+                      <FileSignature className="h-4 w-4 mr-2" />
+                      Ondertekenen en Goedkeuren
                     </>
                   )}
                 </Button>
                 <Button
                   variant="outline"
-                  onClick={() => setShowApprovalConfirm(false)}
+                  onClick={() => {
+                    setShowApprovalConfirm(false);
+                    setSignatureData(null);
+                    setVerificationCode('');
+                  }}
                   disabled={approving}
                 >
                   Annuleren

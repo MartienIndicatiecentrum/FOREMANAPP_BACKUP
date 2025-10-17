@@ -1,9 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useClientPortalAuth } from '@/hooks/useClientPortalAuth';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { FileCheck, LogOut, User, Building2, Loader2 } from 'lucide-react';
+import { FileCheck, LogOut, User, Building2, Loader2, CheckCircle } from 'lucide-react';
 import WorkOrderList from '@/components/client/WorkOrderList';
 import WorkOrderDetail from '@/components/client/WorkOrderDetail';
 
@@ -13,6 +13,8 @@ const ClientPortal = () => {
   const [selectedWorkOrderId, setSelectedWorkOrderId] = useState<string | null>(null);
   const [detailDialogOpen, setDetailDialogOpen] = useState(false);
   const [refreshTrigger, setRefreshTrigger] = useState(0);
+  const [statusFilter, setStatusFilter] = useState<'SENT' | 'APPROVED' | 'REJECTED' | 'ALL'>('SENT');
+  const workOrdersRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     // Redirect to login if not authenticated
@@ -34,6 +36,14 @@ const ClientPortal = () => {
   const handleWorkOrderRejected = () => {
     // Refresh the work order list
     setRefreshTrigger(prev => prev + 1);
+  };
+
+  const handleViewApprovedOrders = () => {
+    setStatusFilter('APPROVED');
+    // Scroll to work orders section
+    setTimeout(() => {
+      workOrdersRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 100);
   };
 
   if (loading) {
@@ -75,7 +85,10 @@ const ClientPortal = () => {
             <Button
               variant="outline"
               size="sm"
-              onClick={signOut}
+              onClick={() => {
+                console.log('[Client Portal] Logout button clicked');
+                signOut();
+              }}
               aria-label="Uitloggen"
             >
               <LogOut className="h-4 w-4 mr-2" aria-hidden="true" />
@@ -100,14 +113,25 @@ const ClientPortal = () => {
           </CardHeader>
           <CardContent>
             <div className="grid gap-4 md:grid-cols-2">
-              <div className="flex items-start gap-3 p-4 rounded-lg border bg-card">
-                <FileCheck className="h-5 w-5 text-accent mt-0.5" aria-hidden="true" />
-                <div>
-                  <p className="font-medium">Opdrachtbonnen</p>
-                  <p className="text-sm text-muted-foreground">
-                    Bekijk en keur werkbonnen goed voor voltooide projecten
-                  </p>
+              <div className="flex flex-col gap-3 p-4 rounded-lg border bg-card">
+                <div className="flex items-start gap-3">
+                  <FileCheck className="h-5 w-5 text-accent mt-0.5" aria-hidden="true" />
+                  <div className="flex-1">
+                    <p className="font-medium">Opdrachtbonnen</p>
+                    <p className="text-sm text-muted-foreground">
+                      Bekijk en keur werkbonnen goed voor voltooide projecten
+                    </p>
+                  </div>
                 </div>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={handleViewApprovedOrders}
+                  className="w-full"
+                >
+                  <CheckCircle className="h-4 w-4 mr-2" aria-hidden="true" />
+                  Bekijk Goedgekeurde Bonnen
+                </Button>
               </div>
 
               <div className="flex items-start gap-3 p-4 rounded-lg border bg-card">
@@ -125,7 +149,7 @@ const ClientPortal = () => {
         </Card>
 
         {/* Work Orders List */}
-        <Card>
+        <Card ref={workOrdersRef}>
           <CardHeader>
             <CardTitle>Opdrachtbonnen</CardTitle>
             <CardDescription>
@@ -135,6 +159,7 @@ const ClientPortal = () => {
           <CardContent>
             <WorkOrderList
               key={refreshTrigger}
+              initialFilter={statusFilter}
               onSelectWorkOrder={handleSelectWorkOrder}
             />
           </CardContent>

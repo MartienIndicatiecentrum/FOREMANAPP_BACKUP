@@ -42,22 +42,22 @@ interface WorkOrder {
     week_end: string;
     project: {
       name: string;
-      location: string;
     };
   };
 }
 
 interface WorkOrderListProps {
   onSelectWorkOrder?: (workOrderId: string) => void;
+  initialFilter?: 'SENT' | 'APPROVED' | 'REJECTED' | 'ALL';
 }
 
-const WorkOrderList = ({ onSelectWorkOrder }: WorkOrderListProps) => {
+const WorkOrderList = ({ onSelectWorkOrder, initialFilter = 'SENT' }: WorkOrderListProps) => {
   const { toast } = useToast();
   const { clientAccess, hasAccessToClient } = useClientPortalAuth();
   const [workOrders, setWorkOrders] = useState<WorkOrder[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [statusFilter, setStatusFilter] = useState<'SENT' | 'APPROVED' | 'REJECTED' | 'ALL'>('SENT');
+  const [statusFilter, setStatusFilter] = useState<'SENT' | 'APPROVED' | 'REJECTED' | 'ALL'>(initialFilter);
 
   useEffect(() => {
     fetchWorkOrders();
@@ -67,16 +67,33 @@ const WorkOrderList = ({ onSelectWorkOrder }: WorkOrderListProps) => {
     setLoading(true);
     setError(null);
 
+    // Add timeout mechanism (10 seconds)
+    let timedOut = false;
+    const timeoutId = setTimeout(() => {
+      timedOut = true;
+      setLoading(false);
+      toast({
+        title: 'Time-out',
+        description: 'Het laden van opdrachtbonnen duurt te lang. Probeer het later opnieuw.',
+        variant: 'destructive',
+      });
+      console.warn('WorkOrderList: fetchWorkOrders timed out after 10 seconds');
+    }, 10000); // 10 second timeout
+
     try {
+      console.log('[WorkOrderList] Step 1: Get accessible client IDs');
       // Get client IDs that this user has access to
       const accessibleClientIds = clientAccess.map(access => access.client_id);
 
       if (accessibleClientIds.length === 0) {
+        console.log('[WorkOrderList] No accessible clients found');
+        clearTimeout(timeoutId);
         setWorkOrders([]);
         setLoading(false);
         return;
       }
 
+      console.log(`[WorkOrderList] Step 2: Building query for ${accessibleClientIds.length} clients with filter: ${statusFilter}`);
       let query = supabase
         .from('work_orders')
         .select(`
@@ -102,14 +119,14 @@ const WorkOrderList = ({ onSelectWorkOrder }: WorkOrderListProps) => {
             week_start,
             week_end,
             projects!inner(
-              name,
-              location
+              name
             )
           )
         `)
         .in('client_id', accessibleClientIds);
 
       // Apply status filter
+      console.log('[WorkOrderList] Step 3: Applying status filter');
       if (statusFilter === 'SENT') {
         query = query.eq('status', 'SENT');
       } else if (statusFilter === 'APPROVED') {
@@ -122,15 +139,26 @@ const WorkOrderList = ({ onSelectWorkOrder }: WorkOrderListProps) => {
         query = query.neq('status', 'DRAFT');
       }
 
+      console.log('[WorkOrderList] Step 4: Executing database query');
       const { data, error: queryError } = await query
         .order('sent_at', { ascending: false, nullsFirst: false })
         .order('created_at', { ascending: false });
 
+      // Check if timed out
+      if (timedOut) {
+        console.warn('[WorkOrderList] Query completed after timeout, ignoring results');
+        return;
+      }
+
+      // Clear timeout if query completes in time
+      clearTimeout(timeoutId);
+
       if (queryError) {
-        console.error('Supabase query error:', queryError);
+        console.error('[WorkOrderList] Step 5: Supabase query error:', queryError);
         throw new Error(queryError.message);
       }
 
+      console.log(`[WorkOrderList] Step 5: Query successful, processing ${data?.length || 0} work orders`);
       // Transform the nested data structure
       const transformedData = data?.map(wo => ({
         ...wo,
@@ -141,14 +169,19 @@ const WorkOrderList = ({ onSelectWorkOrder }: WorkOrderListProps) => {
           week_end: (wo.weekly_statements as any)?.week_end,
           project: {
             name: (wo.weekly_statements as any)?.projects?.name || 'Onbekend',
-            location: (wo.weekly_statements as any)?.projects?.location || '',
           },
         },
       })) || [];
 
+      console.log('[WorkOrderList] Step 6: Setting work orders state');
       setWorkOrders(transformedData);
     } catch (err: any) {
-      console.error('Error fetching work orders:', err);
+      console.error('[WorkOrderList] Error fetching work orders:', err);
+
+      // Clear timeout on error
+      if (!timedOut) {
+        clearTimeout(timeoutId);
+      }
 
       // If the table doesn't exist yet, show a friendly message instead of error
       if (err.message?.includes("Could not find the table") || err.message?.includes("work_orders")) {
@@ -165,7 +198,10 @@ const WorkOrderList = ({ onSelectWorkOrder }: WorkOrderListProps) => {
         variant: 'destructive',
       });
     } finally {
-      setLoading(false);
+      // Only set loading to false if not timed out (timeout already set it to false)
+      if (!timedOut) {
+        setLoading(false);
+      }
     }
   };
 
@@ -321,10 +357,7 @@ const WorkOrderList = ({ onSelectWorkOrder }: WorkOrderListProps) => {
                       </div>
                       <div className="flex items-center gap-2 text-sm text-muted-foreground mb-1">
                         <Building2 className="h-3 w-3" aria-hidden="true" />
-                        <span>
-                          {workOrder.weekly_statement.project.name}
-                          {workOrder.weekly_statement.project.location && ` • ${workOrder.weekly_statement.project.location}`}
-                        </span>
+                        <span>{workOrder.weekly_statement.project.name}</span>
                       </div>
                       <div className="flex items-center gap-2 text-sm text-muted-foreground">
                         <Calendar className="h-3 w-3" aria-hidden="true" />

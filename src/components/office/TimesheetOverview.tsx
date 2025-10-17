@@ -172,133 +172,87 @@ const TimesheetOverview = ({ onNavigateToStatements }: TimesheetOverviewProps) =
         return;
       }
 
-      // Transform en verrijk data
-      const processedData = await Promise.all(
-        data.map(async (ts: any) => {
-          // Map data met aliases
-          const foremanData = ts.foreman;
-          const locationData = ts.location;
-          const projectData = locationData?.project;
-          const clientData = projectData?.client;
+      // Transform data WITHOUT fetching rates (for performance)
+      // Rates can be fetched on-demand when viewing details
+      const processedData = data.map((ts: any) => {
+        // Map data met aliases
+        const foremanData = ts.foreman;
+        const locationData = ts.location;
+        const projectData = locationData?.project;
+        const clientData = projectData?.client;
 
-          const timesheet: Timesheet = {
-            id: ts.id,
-            date: ts.date,
-            status: ts.status as TimesheetStatus,
-            notes: ts.notes,
-            foreman: {
-              full_name: foremanData?.full_name || 'Onbekend',
-            },
-            location: {
-              name: locationData?.name || 'Onbekend',
-              project: {
-                id: projectData?.id || '',
-                name: projectData?.name || 'Onbekend',
-                client: {
-                  name: clientData?.name || 'Onbekend',
-                },
+        const timesheet: Timesheet = {
+          id: ts.id,
+          date: ts.date,
+          status: ts.status as TimesheetStatus,
+          notes: ts.notes,
+          foreman: {
+            full_name: foremanData?.full_name || 'Onbekend',
+          },
+          location: {
+            name: locationData?.name || 'Onbekend',
+            project: {
+              id: projectData?.id || '',
+              name: projectData?.name || 'Onbekend',
+              client: {
+                name: clientData?.name || 'Onbekend',
               },
             },
-            timesheet_entries: [],
-            machine_usage: [],
-          };
+          },
+          timesheet_entries: [],
+          machine_usage: [],
+        };
 
-          // Process timesheet entries
-          if (ts.timesheet_entries && Array.isArray(ts.timesheet_entries)) {
-            timesheet.timesheet_entries = await Promise.all(
-              ts.timesheet_entries.map(async (entry: any) => {
-                const staffData = entry.staff;
-                const functionData = entry.function;
+        // Process timesheet entries (without rate fetching for performance)
+        if (ts.timesheet_entries && Array.isArray(ts.timesheet_entries)) {
+          timesheet.timesheet_entries = ts.timesheet_entries.map((entry: any) => {
+            const staffData = entry.staff;
+            const functionData = entry.function;
 
-                const processedEntry: TimesheetEntry = {
-                  staff: {
-                    full_name: staffData?.full_name || 'Onbekend',
-                    zzp: staffData?.zzp || null,
-                    zzp_company_name: staffData?.zzp_company_name || null,
-                  },
-                  function: {
-                    id: functionData?.id || '',
-                    label: functionData?.label || 'Onbekend',
-                  },
-                  hours_decimal: entry.hours_decimal || 0,
-                };
+            const processedEntry: TimesheetEntry = {
+              staff: {
+                full_name: staffData?.full_name || 'Onbekend',
+                zzp: staffData?.zzp || null,
+                zzp_company_name: staffData?.zzp_company_name || null,
+              },
+              function: {
+                id: functionData?.id || '',
+                label: functionData?.label || 'Onbekend',
+              },
+              hours_decimal: entry.hours_decimal || 0,
+              // Rates will be 0 for now - can be loaded on detail view
+              rate_hour: 0,
+              total_cost: 0,
+            };
 
-                // Calculate costs voor OFFICE/ADMIN
-                if (canViewCosts && functionData?.id && projectData?.id) {
-                  try {
-                    // Determine if this is a ZZP worker
-                    const isZzp = staffData?.zzp === 'true' || staffData?.zzp === true;
+            return processedEntry;
+          });
+        }
 
-                    // Use the new kantoor.get_hourly_rate function that supports ZZP rates
-                    const { data: rate, error: rateError } = await supabase.rpc('get_hourly_rate', {
-                      p_function_id: functionData.id,
-                      p_is_zzp: isZzp,
-                      p_scope: 'PROJECT',
-                      p_scope_id: projectData.id,
-                    });
+        // Process machine usage (without rate fetching for performance)
+        if (ts.machine_usage && Array.isArray(ts.machine_usage)) {
+          timesheet.machine_usage = ts.machine_usage.map((usage: any) => {
+            const machineData = usage.machine;
 
-                    if (rateError) {
-                      console.warn('Failed to fetch rate for entry:', rateError);
-                    } else if (rate) {
-                      processedEntry.rate_hour = rate;
-                      processedEntry.total_cost = entry.hours_decimal * rate;
-                    }
-                  } catch (err) {
-                    console.warn('Failed to fetch rate for entry:', err);
-                  }
-                }
+            const processedUsage: MachineUsage = {
+              machine: {
+                id: machineData?.id || '',
+                name: machineData?.name || 'Onbekend',
+              },
+              qty_hours: usage.qty_hours || 0,
+              qty_days: usage.qty_days || 0,
+              // Rates will be 0 for now - can be loaded on detail view
+              rate_hour: 0,
+              rate_day: 0,
+              total_cost: 0,
+            };
 
-                return processedEntry;
-              })
-            );
-          }
+            return processedUsage;
+          });
+        }
 
-          // Process machine usage
-          if (ts.machine_usage && Array.isArray(ts.machine_usage)) {
-            timesheet.machine_usage = await Promise.all(
-              ts.machine_usage.map(async (usage: any) => {
-                const machineData = usage.machine;
-
-                const processedUsage: MachineUsage = {
-                  machine: {
-                    id: machineData?.id || '',
-                    name: machineData?.name || 'Onbekend',
-                  },
-                  qty_hours: usage.qty_hours || 0,
-                  qty_days: usage.qty_days || 0,
-                };
-
-                // Calculate costs voor OFFICE/ADMIN
-                if (canViewCosts && machineData?.id && projectData?.id) {
-                  try {
-                    const { data: rates } = await supabase.rpc('get_machine_rate', {
-                      _machine_id: machineData.id,
-                      _project_id: projectData.id,
-                      _rate_date: ts.date,
-                    });
-
-                    if (rates && rates.length > 0) {
-                      const rateData = rates[0];
-                      processedUsage.rate_hour = rateData.rate_hour || 0;
-                      processedUsage.rate_day = rateData.rate_day || 0;
-
-                      const hourCost = usage.qty_hours * (rateData.rate_hour || 0);
-                      const dayCost = usage.qty_days * (rateData.rate_day || 0);
-                      processedUsage.total_cost = hourCost + dayCost;
-                    }
-                  } catch (err) {
-                    console.warn('Failed to fetch rate for machine:', err);
-                  }
-                }
-
-                return processedUsage;
-              })
-            );
-          }
-
-          return timesheet;
-        })
-      );
+        return timesheet;
+      });
 
       setTimesheets(processedData);
     } catch (err: any) {

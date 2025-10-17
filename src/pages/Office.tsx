@@ -4,7 +4,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Building2, LogOut, DollarSign, Users, FileText, Receipt, Wallet, LayoutDashboard, ClipboardList, FileImage } from 'lucide-react';
+import { Building2, LogOut, DollarSign, Users, FileText, Receipt, Wallet, LayoutDashboard, ClipboardList, FileImage, FileSignature } from 'lucide-react';
 import OfficeDashboard from '@/components/office/OfficeDashboard';
 import RateCardManager from '@/components/office/RateCardManager';
 import TimesheetOverview from '@/components/office/TimesheetOverview';
@@ -14,6 +14,7 @@ import EmployeeInvoiceOverview from '@/components/office/EmployeeInvoiceOverview
 import ZZPInvoiceManagement from '@/components/office/ZZPInvoiceManagement';
 import StaffManagement from '@/components/office/StaffManagement';
 import PDFSettings from '@/components/office/PDFSettings';
+import WorkOrderManagement from '@/components/office/WorkOrderManagement';
 import AppGuideDialog from '@/components/ui/app-guide-dialog';
 
 const Office = () => {
@@ -70,7 +71,7 @@ const Office = () => {
 
       <main id="main-content" className="container mx-auto px-4 py-6">
         <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
-          <TabsList className="grid w-full grid-cols-8">
+          <TabsList className="grid w-full grid-cols-9">
             <TabsTrigger value="dashboard">
               <LayoutDashboard className="mr-2 h-4 w-4" aria-hidden="true" />
               Dashboard
@@ -82,6 +83,10 @@ const Office = () => {
             <TabsTrigger value="statements">
               <Receipt className="mr-2 h-4 w-4" aria-hidden="true" />
               Afrekenstaten
+            </TabsTrigger>
+            <TabsTrigger value="workorders">
+              <FileSignature className="mr-2 h-4 w-4" aria-hidden="true" />
+              Opdrachtbonnen
             </TabsTrigger>
             <TabsTrigger value="invoices">
               <Receipt className="mr-2 h-4 w-4" aria-hidden="true" />
@@ -146,6 +151,18 @@ const Office = () => {
               </CardHeader>
               <CardContent>
                 <WeeklyStatementList />
+              </CardContent>
+            </Card>
+          </TabsContent>
+
+          <TabsContent value="workorders" className="mt-6">
+            <Card className="shadow-medium">
+              <CardHeader>
+                <CardTitle>Opdrachtbonnen Beheer</CardTitle>
+                <CardDescription>Beheer en verzend opdrachtbonnen naar klanten</CardDescription>
+              </CardHeader>
+              <CardContent>
+                <WorkOrderManagement />
               </CardContent>
             </Card>
           </TabsContent>

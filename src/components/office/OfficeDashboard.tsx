@@ -50,60 +50,130 @@ const OfficeDashboard = ({ onNavigate }: { onNavigate: (tab: string) => void }) 
   }, []);
 
   const loadDashboardStats = async () => {
+    const TIMEOUT_MS = 10000; // 10 second timeout
+    let timeoutId: NodeJS.Timeout | null = null;
+    let timedOut = false;
+
     try {
       setLoading(true);
+      console.log('[Dashboard] Starting to load stats...');
+
+      // Create timeout promise
+      const timeoutPromise = new Promise((_, reject) => {
+        timeoutId = setTimeout(() => {
+          timedOut = true;
+          reject(new Error('Dashboard loading timeout after 10 seconds'));
+        }, TIMEOUT_MS);
+      });
 
       // Execute all queries in parallel for faster loading
-      const [
-        { count: submittedCount },
-        { count: draftCount },
-        { count: statementsCount },
-        { count: staffCount },
-        { count: projectsCount }
-      ] = await Promise.all([
+      const queryPromise = Promise.all([
         // Fetch submitted timesheets count
         supabase
           .from('v_timesheets')
           .select('*', { count: 'exact', head: true })
-          .eq('status', 'SUBMITTED'),
+          .eq('status', 'SUBMITTED')
+          .then(result => {
+            console.log('[Dashboard] Submitted timesheets:', result);
+            return result;
+          }),
 
         // Fetch draft timesheets count
         supabase
           .from('v_timesheets')
           .select('*', { count: 'exact', head: true })
-          .eq('status', 'DRAFT'),
+          .eq('status', 'DRAFT')
+          .then(result => {
+            console.log('[Dashboard] Draft timesheets:', result);
+            return result;
+          }),
 
         // Fetch draft weekly statements count
         supabase
           .from('v_weekly_statements')
           .select('*', { count: 'exact', head: true })
-          .eq('status', 'DRAFT'),
+          .eq('status', 'DRAFT')
+          .then(result => {
+            console.log('[Dashboard] Draft statements:', result);
+            return result;
+          }),
 
         // Fetch active staff count
         supabase
           .from('staff')
           .select('*', { count: 'exact', head: true })
-          .eq('is_active', true),
+          .eq('is_active', true)
+          .then(result => {
+            console.log('[Dashboard] Active staff:', result);
+            return result;
+          }),
 
         // Fetch active projects count
         supabase
           .from('projects')
           .select('*', { count: 'exact', head: true })
+          .then(result => {
+            console.log('[Dashboard] Active projects:', result);
+            return result;
+          })
       ]);
 
-      setStats({
-        pendingTimesheets: draftCount || 0,
-        submittedTimesheets: submittedCount || 0,
-        draftStatements: statementsCount || 0,
-        pendingZZPInvoices: 0, // This will be implemented later
-        totalStaff: staffCount || 0,
-        activeProjects: projectsCount || 0,
-      });
+      // Race between timeout and queries
+      const results = await Promise.race([queryPromise, timeoutPromise]) as any[];
+
+      // If we got here, queries completed successfully
+      if (timeoutId) clearTimeout(timeoutId);
+
+      if (!timedOut && results) {
+        const [
+          { count: submittedCount },
+          { count: draftCount },
+          { count: statementsCount },
+          { count: staffCount },
+          { count: projectsCount }
+        ] = results;
+
+        console.log('[Dashboard] Stats loaded successfully:', {
+          submittedCount,
+          draftCount,
+          statementsCount,
+          staffCount,
+          projectsCount
+        });
+
+        setStats({
+          pendingTimesheets: draftCount || 0,
+          submittedTimesheets: submittedCount || 0,
+          draftStatements: statementsCount || 0,
+          pendingZZPInvoices: 0, // This will be implemented later
+          totalStaff: staffCount || 0,
+          activeProjects: projectsCount || 0,
+        });
+      }
     } catch (error) {
-      console.error('Error loading dashboard stats:', error);
-      toast.error('Fout bij laden van dashboard statistieken');
+      if (timeoutId) clearTimeout(timeoutId);
+
+      console.error('[Dashboard] Error loading stats:', error);
+
+      if (timedOut || (error instanceof Error && error.message.includes('timeout'))) {
+        toast.error('Dashboard laden duurde te lang. Probeer de pagina te vernieuwen.');
+      } else {
+        toast.error('Fout bij laden van dashboard statistieken. Probeer opnieuw.');
+      }
+
+      // Set default stats on error
+      setStats({
+        pendingTimesheets: 0,
+        submittedTimesheets: 0,
+        draftStatements: 0,
+        pendingZZPInvoices: 0,
+        totalStaff: 0,
+        activeProjects: 0,
+      });
     } finally {
+      if (timeoutId) clearTimeout(timeoutId);
       setLoading(false);
+      console.log('[Dashboard] Loading complete, setting loading to false');
     }
   };
 

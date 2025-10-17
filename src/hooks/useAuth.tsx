@@ -61,16 +61,31 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     );
 
     // Check for existing session (only runs once on mount)
-    supabase.auth.getSession().then(async ({ data: { session } }) => {
-      setSession(session);
-      setUser(session?.user ?? null);
-      if (session?.user) {
-        await fetchUserRole(session.user.id);
-        startSessionMonitoring();
-      }
+    // Add timeout to prevent infinite loading
+    const sessionTimeout = setTimeout(() => {
+      console.warn('Session check timed out, setting loading to false');
       setLoading(false);
       isInitialLoad = false;
-    });
+    }, 5000); // 5 second timeout
+
+    supabase.auth.getSession()
+      .then(async ({ data: { session } }) => {
+        clearTimeout(sessionTimeout);
+        setSession(session);
+        setUser(session?.user ?? null);
+        if (session?.user) {
+          await fetchUserRole(session.user.id);
+          startSessionMonitoring();
+        }
+        setLoading(false);
+        isInitialLoad = false;
+      })
+      .catch((error) => {
+        clearTimeout(sessionTimeout);
+        console.error('Error getting session:', error);
+        setLoading(false);
+        isInitialLoad = false;
+      });
 
     return () => {
       subscription.unsubscribe();

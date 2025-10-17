@@ -77,16 +77,29 @@ export const ClientPortalAuthProvider = ({ children }: { children: React.ReactNo
     );
 
     // Check for existing session
-    supabase.auth.getSession().then(async ({ data: { session } }) => {
-      setSession(session);
-      setUser(session?.user ?? null);
-      if (session?.user) {
-        await fetchClientUser(session.user.id);
-        await fetchClientAccess(session.user.id);
-        startSessionMonitoring();
-      }
+    // Add timeout to prevent infinite loading
+    const sessionTimeout = setTimeout(() => {
+      console.warn('Client portal session check timed out, setting loading to false');
       setLoading(false);
-    });
+    }, 5000); // 5 second timeout
+
+    supabase.auth.getSession()
+      .then(async ({ data: { session } }) => {
+        clearTimeout(sessionTimeout);
+        setSession(session);
+        setUser(session?.user ?? null);
+        if (session?.user) {
+          await fetchClientUser(session.user.id);
+          await fetchClientAccess(session.user.id);
+          startSessionMonitoring();
+        }
+        setLoading(false);
+      })
+      .catch((error) => {
+        clearTimeout(sessionTimeout);
+        console.error('Error getting client portal session:', error);
+        setLoading(false);
+      });
 
     return () => {
       subscription.unsubscribe();
@@ -449,20 +462,39 @@ export const ClientPortalAuthProvider = ({ children }: { children: React.ReactNo
 
   const signOut = async () => {
     try {
-      await supabase.auth.signOut();
-      localStorage.clear(); // Clear all localStorage data
+      console.log('[Client Portal Auth] Starting sign out...');
+
+      // Sign out from Supabase
+      const { error } = await supabase.auth.signOut();
+
+      if (error) {
+        console.error('[Client Portal Auth] Sign out error:', error);
+        throw error;
+      }
+
+      console.log('[Client Portal Auth] Supabase sign out successful');
+
+      // Clear localStorage
+      localStorage.clear();
+      console.log('[Client Portal Auth] LocalStorage cleared');
+
+      // Clear state
       setUser(null);
       setSession(null);
       setClientUser(null);
+      setClientAccess([]);
+      console.log('[Client Portal Auth] State cleared');
 
       toast({
         title: 'Uitgelogd',
         description: 'Je bent succesvol uitgelogd.',
       });
 
+      console.log('[Client Portal Auth] Redirecting to login...');
       // Redirect to portal login
       window.location.href = '/portal/login';
     } catch (error: any) {
+      console.error('[Client Portal Auth] Sign out failed:', error);
       toast({
         title: 'Fout bij uitloggen',
         description: error.message,
