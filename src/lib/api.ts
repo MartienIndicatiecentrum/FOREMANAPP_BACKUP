@@ -335,6 +335,149 @@ export async function getDashboardStats(): Promise<DashboardStats> {
 }
 
 // ============================================================================
+// WORK ORDER OPERATIONS
+// ============================================================================
+
+export interface GenerateWorkOrderParams {
+  weeklyStatementId: string
+}
+
+export interface GenerateWorkOrderResult {
+  workOrderId: string
+  workOrderNumber: string
+  success: boolean
+}
+
+/**
+ * Generate a work order from an approved weekly statement
+ *
+ * This function:
+ * 1. Fetches the weekly statement with client_id
+ * 2. Checks if a work order already exists for this statement
+ * 3. Generates a unique work order number
+ * 4. Creates the work order with auto-filled data
+ *
+ * @throws Error if statement not found, already has work order, or creation fails
+ */
+export async function generateWorkOrderFromWeeklyStatement(
+  params: GenerateWorkOrderParams
+): Promise<GenerateWorkOrderResult> {
+  const { weeklyStatementId } = params
+
+  console.log('[API] Generating work order for weekly statement:', weeklyStatementId)
+
+  // Step 1: Fetch weekly statement with client_id
+  console.log('[API] Step 1: Fetching weekly statement with client_id...')
+  const { data: statementData, error: fetchError } = await supabase
+    .from('weekly_statements')
+    .select(`
+      id,
+      project_id,
+      total_costs,
+      btw_percentage,
+      btw_amount,
+      total_including_btw,
+      status,
+      projects!inner(
+        client_id
+      )
+    `)
+    .eq('id', weeklyStatementId)
+    .single()
+
+  if (fetchError || !statementData) {
+    throw new Error(fetchError?.message || 'Kon afrekenstaat niet ophalen')
+  }
+
+  // Validate statement is approved
+  if (statementData.status !== 'APPROVED') {
+    throw new Error('Afrekenstaat moet goedgekeurd zijn voordat een opdrachtbon kan worden gegenereerd')
+  }
+
+  // Extract client_id from nested projects object
+  const clientId = (statementData.projects as any)?.client_id
+  if (!clientId) {
+    throw new Error('Geen klant gekoppeld aan dit project')
+  }
+  console.log('[API] Step 1: ✓ Weekly statement fetched successfully, client_id:', clientId)
+
+  // Step 2: Check if work order already exists
+  console.log('[API] Step 2: Checking for existing work order...')
+  const { data: existingWorkOrder, error: checkError } = await supabase
+    .from('work_orders')
+    .select('id, work_order_number')
+    .eq('weekly_statement_id', weeklyStatementId)
+    .maybeSingle()
+
+  if (checkError && checkError.code !== 'PGRST116') {
+    throw new Error(checkError.message)
+  }
+
+  if (existingWorkOrder) {
+    throw new Error(
+      `Er bestaat al een opdrachtbon (${existingWorkOrder.work_order_number}) voor deze afrekenstaat`
+    )
+  }
+  console.log('[API] Step 2: ✓ No existing work order found')
+
+  // Step 3: Generate work order number
+  console.log('[API] Step 3: Generating work order number via RPC...')
+  const { data: woNumber, error: numberError } = await supabase
+    .rpc('generate_work_order_number')
+
+  if (numberError || !woNumber) {
+    throw new Error(numberError?.message || 'Kon opdrachtbon nummer niet genereren')
+  }
+  console.log('[API] Step 3: ✓ Work order number generated:', woNumber)
+
+  // Step 4: Create work order
+  console.log('[API] Step 4: Inserting work order into database...')
+  const { data: newWorkOrder, error: insertError } = await supabase
+    .from('work_orders')
+    .insert({
+      weekly_statement_id: weeklyStatementId,
+      work_order_number: woNumber,
+      status: 'DRAFT',
+      project_id: statementData.project_id,
+      client_id: clientId,
+      total_costs: statementData.total_costs,
+      btw_percentage: statementData.btw_percentage,
+      btw_amount: statementData.btw_amount,
+      total_including_btw: statementData.total_including_btw,
+    })
+    .select('id')
+    .single()
+
+  if (insertError || !newWorkOrder) {
+    throw new Error(insertError?.message || 'Kon opdrachtbon niet aanmaken')
+  }
+  console.log('[API] Step 4: ✓ Work order inserted successfully, id:', newWorkOrder.id)
+
+  return {
+    workOrderId: newWorkOrder.id,
+    workOrderNumber: woNumber,
+    success: true,
+  }
+}
+
+/**
+ * Check if a work order already exists for a weekly statement
+ */
+export async function checkWorkOrderExists(weeklyStatementId: string): Promise<boolean> {
+  const { data, error } = await supabase
+    .from('work_orders')
+    .select('id')
+    .eq('weekly_statement_id', weeklyStatementId)
+    .maybeSingle()
+
+  if (error && error.code !== 'PGRST116') {
+    throw new Error(error.message)
+  }
+
+  return !!data
+}
+
+// ============================================================================
 // UTILITY FUNCTIONS
 // ============================================================================
 

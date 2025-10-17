@@ -9,6 +9,11 @@ import { Calendar, ClipboardList, LogOut, Building2 } from 'lucide-react';
 import TimesheetForm from '@/components/foreman/TimesheetForm';
 import TimesheetList from '@/components/foreman/TimesheetList';
 import AppGuideDialog from '@/components/ui/app-guide-dialog';
+import { TestModeToggle } from '@/components/test-mode/TestModeToggle';
+import { TestModeMenu } from '@/components/test-mode/TestModeMenu';
+import { WorkflowNavigatorToggle } from '@/components/workflow/WorkflowNavigatorToggle';
+import { safeTestModeCheck, isProduction } from '@/lib/test-mode';
+import { checkAutoNavigate } from '@/lib/workflow-navigator';
 
 const Foreman = () => {
   const { signOut, user, userRole } = useAuth();
@@ -47,10 +52,13 @@ const Foreman = () => {
     setActiveTab('new');
   };
 
-  const handleFormSuccess = () => {
+  const handleFormSuccess = (timesheetId: string) => {
     setEditingTimesheetId(null);
     isProgrammaticSwitch.current = true;
     setActiveTab('history');
+
+    // Trigger workflow navigation to office timesheets tab with timesheet context
+    checkAutoNavigate('timesheet_submitted', 'foreman', navigate, { timesheetId });
   };
 
   const handleTabChange = (value: string) => {
@@ -93,6 +101,7 @@ const Foreman = () => {
           </div>
           <div className="flex items-center gap-2">
             <AppGuideDialog variant="foreman" onNavigate={setActiveTab} />
+            {!isProduction() && <TestModeMenu />}
             {isOfficeUser && (
               <Button
                 variant="outline"
@@ -114,6 +123,20 @@ const Foreman = () => {
       </header>
 
       <main id="main-content" className="container mx-auto px-4 py-6 max-w-4xl">
+        {/* Test Mode Toggle */}
+        {safeTestModeCheck() && (
+          <div className="mb-6">
+            <TestModeToggle />
+          </div>
+        )}
+
+        {/* Workflow Navigator */}
+        {!isProduction() && (
+          <div className="mb-6">
+            <WorkflowNavigatorToggle />
+          </div>
+        )}
+
         <Card className="shadow-medium">
           <CardHeader className="border-b-2 border-blue-300">
             <CardTitle className="flex items-center justify-between">

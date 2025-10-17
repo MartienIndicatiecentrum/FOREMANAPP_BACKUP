@@ -6,6 +6,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { FileCheck, LogOut, User, Building2, Loader2, CheckCircle } from 'lucide-react';
 import WorkOrderList from '@/components/client/WorkOrderList';
 import WorkOrderDetail from '@/components/client/WorkOrderDetail';
+import { WorkflowNavigatorToggle } from '@/components/workflow/WorkflowNavigatorToggle';
+import { isProduction } from '@/lib/test-mode';
 
 const ClientPortal = () => {
   const { clientUser, loading, signOut } = useClientPortalAuth();
@@ -100,6 +102,13 @@ const ClientPortal = () => {
 
       {/* Main Content */}
       <main className="container mx-auto px-4 py-8">
+        {/* Workflow Navigator */}
+        {!isProduction() && (
+          <div className="mb-6">
+            <WorkflowNavigatorToggle />
+          </div>
+        )}
+
         {/* Welcome Card */}
         <Card className="mb-6">
           <CardHeader>

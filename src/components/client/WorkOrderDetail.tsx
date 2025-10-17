@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -29,6 +30,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import WorkOrderPDF from '@/components/pdf/WorkOrderPDF';
 import { downloadPDF } from '@/lib/pdf-utils';
 import SignaturePad from '@/components/ui/signature-pad';
+import { checkAutoNavigate } from '@/lib/workflow-navigator';
 
 interface WorkOrderDetailProps {
   workOrderId: string | null;
@@ -74,6 +76,7 @@ interface WorkOrderData {
 
 const WorkOrderDetail = ({ workOrderId, open, onOpenChange, onApproved, onRejected }: WorkOrderDetailProps) => {
   const { toast } = useToast();
+  const navigate = useNavigate();
   const { clientUser } = useClientPortalAuth();
   const [workOrder, setWorkOrder] = useState<WorkOrderData | null>(null);
   const [loading, setLoading] = useState(false);
@@ -257,6 +260,9 @@ const WorkOrderDetail = ({ workOrderId, open, onOpenChange, onApproved, onReject
       setShowApprovalConfirm(false);
       setSignatureData(null);
       setVerificationCode('');
+
+      // Trigger workflow completion
+      checkAutoNavigate('workorder_approved', 'client_approval', navigate);
     } catch (err: any) {
       console.error('Error approving work order:', err);
       toast({

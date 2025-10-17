@@ -10,6 +10,7 @@ import {
 } from '@/lib/rate-limiter';
 import { getSessionMonitor, destroySessionMonitor } from '@/lib/session-monitor';
 import { SessionTimeoutDialog } from '@/components/ui/session-timeout-dialog';
+import { safeTestModeCheck, TEST_USERS } from '@/lib/test-mode';
 
 interface AuthContextType {
   user: User | null;
@@ -35,6 +36,21 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   useEffect(() => {
     let isInitialLoad = true;
 
+    // TEST MODE: Bypass authentication for testing
+    if (safeTestModeCheck()) {
+      console.warn('🧪 TEST MODE: Auth bypass active - gebruik echte authenticatie');
+
+      toast({
+        title: '🧪 Test Mode Actief',
+        description: 'Log in met een echte test account om te beginnen',
+        duration: 5000,
+      });
+
+      setLoading(false);
+      // Continue with normal auth flow - test mode needs a real account
+    }
+
+    // NORMAL MODE: Regular authentication flow
     // Set up auth state listener
     const { data: { subscription } } = supabase.auth.onAuthStateChange(
       async (event, session) => {

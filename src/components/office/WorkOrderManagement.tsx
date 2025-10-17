@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -11,6 +12,7 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { ErrorState } from '@/components/ui/error-state';
 import { supabase } from '@/integrations/supabase/client';
 import WorkOrderDetailDialog from '@/components/office/WorkOrderDetailDialog';
+import { checkAutoNavigate } from '@/lib/workflow-navigator';
 import {
   Tabs,
   TabsList,
@@ -51,6 +53,7 @@ interface WorkOrder {
 
 const WorkOrderManagement = () => {
   const { toast } = useToast();
+  const navigate = useNavigate();
   const [workOrders, setWorkOrders] = useState<WorkOrder[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -216,6 +219,9 @@ const WorkOrderManagement = () => {
       });
 
       await fetchWorkOrders();
+
+      // Trigger workflow navigation to client approval
+      checkAutoNavigate('workorder_generated', 'office_workorders', navigate);
     } catch (err: any) {
       console.error('Error sending work order:', err);
       toast({

@@ -1,9 +1,10 @@
 import { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Calendar, MapPin, Users, Wrench, Check, Euro, RefreshCw, Building2, ChevronDown, ChevronRight, ChevronUp, Receipt, CheckCheck } from 'lucide-react';
-import { format, getWeek, getYear } from 'date-fns';
+import { format, getWeek, getYear, startOfWeek } from 'date-fns';
 import { nl } from 'date-fns/locale';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/hooks/useAuth';
@@ -17,6 +18,7 @@ import {
 import { supabase } from '@/integrations/supabase/client';
 import type { TimesheetWithDetails, TimesheetStatus } from '@/lib/types';
 import TimesheetDetail from '@/components/foreman/TimesheetDetail';
+import { checkAutoNavigate } from '@/lib/workflow-navigator';
 import {
   Collapsible,
   CollapsibleContent,
@@ -89,11 +91,13 @@ interface WeekProjectGroup {
 
 interface TimesheetOverviewProps {
   onNavigateToStatements?: (projectId: string, year: number, weekNumber: number) => void;
+  workflowContext?: { timesheetId?: string } | null;
 }
 
-const TimesheetOverview = ({ onNavigateToStatements }: TimesheetOverviewProps) => {
+const TimesheetOverview = ({ onNavigateToStatements, workflowContext }: TimesheetOverviewProps) => {
   const { toast } = useToast();
   const { userRole } = useAuth();
+  const navigate = useNavigate();
   const [timesheets, setTimesheets] = useState<Timesheet[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -107,6 +111,24 @@ const TimesheetOverview = ({ onNavigateToStatements }: TimesheetOverviewProps) =
   useEffect(() => {
     fetchTimesheets();
   }, [statusFilter]);
+
+  // Auto-open timesheet detail when navigating from workflow
+  useEffect(() => {
+    if (workflowContext?.timesheetId && timesheets.length > 0) {
+      const timesheetExists = timesheets.some(ts => ts.id === workflowContext.timesheetId);
+      if (timesheetExists) {
+        console.log('🧭 Auto-opening timesheet from workflow:', workflowContext.timesheetId);
+        handleViewDetails(workflowContext.timesheetId);
+      } else {
+        console.warn('🧭 Timesheet from workflow not found in current list:', workflowContext.timesheetId);
+        toast({
+          title: 'Dagstaat niet gevonden',
+          description: 'De ingediende dagstaat staat mogelijk in een andere filter-categorie.',
+          variant: 'default',
+        });
+      }
+    }
+  }, [workflowContext, timesheets]);
 
   const fetchTimesheets = async () => {
     setLoading(true);
@@ -286,6 +308,9 @@ const TimesheetOverview = ({ onNavigateToStatements }: TimesheetOverviewProps) =
       setTimesheets((prev) =>
         prev.map((ts) => (ts.id === id ? { ...ts, status: 'LOCKED' as TimesheetStatus } : ts))
       );
+
+      // Trigger workflow navigation to statements tab
+      checkAutoNavigate('timesheet_approved', 'office_timesheets', navigate);
     } catch (err: any) {
       console.error('Error locking timesheet:', err);
       toast({
@@ -425,6 +450,276 @@ const TimesheetOverview = ({ onNavigateToStatements }: TimesheetOverviewProps) =
     });
   };
 
+  const calculateWeekDates = (year: number, week: number) => {
+    const jan4 = new Date(year, 0, 4);
+    const daysFromWeek1 = (week - 1) * 7;
+    const week1Monday = startOfWeek(jan4, { weekStartsOn: 1, locale: nl });
+    const targetMonday = new Date(week1Monday);
+    targetMonday.setDate(week1Monday.getDate() + daysFromWeek1);
+    const targetSunday = new Date(targetMonday);
+    targetSunday.setDate(targetMonday.getDate() + 6);
+
+    return {
+      weekStart: format(targetMonday, 'yyyy-MM-dd'),
+      weekEnd: format(targetSunday, 'yyyy-MM-dd'),
+    };
+  };
+
+  const generateWorkOrder = async (statementId: string) => {
+    try {
+      console.log('🔨 Auto-generating work order for statement:', statementId);
+
+      // Get the weekly statement details with client_id
+      const { data: statement, error: fetchError } = await supabase
+        .from('weekly_statements')
+        .select(`
+          id,
+          project_id,
+          total_costs,
+          btw_percentage,
+          btw_amount,
+          total_including_btw,
+          projects!inner(
+            client_id
+          )
+        `)
+        .eq('id', statementId)
+        .single();
+
+      if (fetchError || !statement) {
+        throw new Error(fetchError?.message || 'Kon afrekenstaat niet ophalen');
+      }
+
+      // Extract client_id from nested projects object
+      const clientId = (statement.projects as any)?.client_id;
+      if (!clientId) {
+        throw new Error('Geen klant gekoppeld aan dit project');
+      }
+
+      // Check if work order already exists
+      const { data: existingWorkOrder } = await supabase
+        .from('work_orders')
+        .select('id, work_order_number')
+        .eq('weekly_statement_id', statementId)
+        .maybeSingle();
+
+      if (existingWorkOrder) {
+        console.log('⚠️ Work order already exists:', existingWorkOrder.work_order_number);
+        return existingWorkOrder.id;
+      }
+
+      // Generate work order number
+      const { data: woNumber, error: numberError } = await supabase
+        .rpc('generate_work_order_number');
+
+      if (numberError || !woNumber) {
+        throw new Error(numberError?.message || 'Kon opdrachtbon nummer niet genereren');
+      }
+
+      // Create work order
+      const { data: workOrder, error: insertError } = await supabase
+        .from('work_orders')
+        .insert({
+          weekly_statement_id: statementId,
+          work_order_number: woNumber,
+          status: 'DRAFT',
+          project_id: statement.project_id,
+          client_id: clientId,
+          total_costs: statement.total_costs,
+          btw_percentage: statement.btw_percentage,
+          btw_amount: statement.btw_amount,
+          total_including_btw: statement.total_including_btw,
+        })
+        .select()
+        .single();
+
+      if (insertError) {
+        throw new Error(insertError.message);
+      }
+
+      console.log('✅ Work order created:', woNumber);
+      return workOrder.id;
+    } catch (error: any) {
+      console.error('Error generating work order:', error);
+      throw error;
+    }
+  };
+
+  const generateWeeklyStatement = async (group: WeekProjectGroup) => {
+    try {
+      const { weekStart, weekEnd } = calculateWeekDates(group.year, group.weekNumber);
+
+      console.log('📊 Auto-generating weekly statement:', {
+        project: group.projectName,
+        year: group.year,
+        week: group.weekNumber,
+        weekStart,
+        weekEnd,
+      });
+
+      // Check if statement already exists
+      const { data: existing } = await supabase
+        .from('weekly_statements')
+        .select('id')
+        .eq('project_id', group.projectId)
+        .eq('year', group.year)
+        .eq('week_number', group.weekNumber)
+        .single();
+
+      if (existing) {
+        console.log('⚠️ Weekly statement already exists, skipping creation');
+        return existing.id;
+      }
+
+      // Fetch locations for this project
+      const { data: locations, error: locationsError } = await supabase
+        .from('locations')
+        .select('id')
+        .eq('project_id', group.projectId);
+
+      if (locationsError) throw locationsError;
+
+      const locationIds = locations?.map(l => l.id) || [];
+
+      if (locationIds.length === 0) {
+        throw new Error('Geen locaties gevonden voor dit project');
+      }
+
+      // Fetch locked timesheets
+      const { data: timesheets, error: timesheetsError } = await supabase
+        .from('timesheets')
+        .select('id, date, location_id')
+        .in('location_id', locationIds)
+        .gte('date', weekStart)
+        .lte('date', weekEnd)
+        .eq('status', 'LOCKED');
+
+      if (timesheetsError) throw timesheetsError;
+
+      if (!timesheets || timesheets.length === 0) {
+        throw new Error('Geen goedgekeurde dagstaten gevonden');
+      }
+
+      const timesheetIds = timesheets.map(t => t.id);
+
+      // Fetch timesheet entries with staff ZZP status
+      const { data: entries, error: entriesError } = await supabase
+        .from('timesheet_entries')
+        .select(`
+          id,
+          timesheet_id,
+          staff_id,
+          function_id,
+          hours_decimal,
+          staff:staff(zzp)
+        `)
+        .in('timesheet_id', timesheetIds);
+
+      if (entriesError) throw entriesError;
+
+      // Fetch machine usage
+      const { data: machines, error: machinesError } = await supabase
+        .from('machine_usage')
+        .select('id, timesheet_id, machine_id, qty_hours, qty_days')
+        .in('timesheet_id', timesheetIds);
+
+      if (machinesError) throw machinesError;
+
+      // Organize data by timesheet
+      const timesheetsWithData = timesheets.map(timesheet => ({
+        ...timesheet,
+        timesheet_entries: entries?.filter(e => e.timesheet_id === timesheet.id) || [],
+        machine_usage: machines?.filter(m => m.timesheet_id === timesheet.id) || [],
+      }));
+
+      // Calculate totals
+      let totalHours = 0;
+      let totalStaffCosts = 0;
+      let totalMachineCosts = 0;
+
+      // Process timesheet entries
+      for (const timesheet of timesheetsWithData) {
+        if (timesheet.timesheet_entries && Array.isArray(timesheet.timesheet_entries)) {
+          for (const entry of timesheet.timesheet_entries) {
+            totalHours += entry.hours_decimal || 0;
+
+            if (entry.function_id) {
+              try {
+                const isZzp = entry.staff?.zzp === 'true' || entry.staff?.zzp === true;
+                const { data: rate, error: rateError } = await supabase.rpc('get_hourly_rate', {
+                  p_function_id: entry.function_id,
+                  p_is_zzp: isZzp,
+                  p_scope: 'PROJECT',
+                  p_scope_id: group.projectId,
+                });
+
+                if (!rateError && rate) {
+                  totalStaffCosts += (entry.hours_decimal || 0) * rate;
+                }
+              } catch (err) {
+                console.warn('Failed to fetch rate for entry:', err);
+              }
+            }
+          }
+        }
+
+        // Process machine usage
+        if (timesheet.machine_usage && Array.isArray(timesheet.machine_usage)) {
+          for (const usage of timesheet.machine_usage) {
+            if (usage.machine_id) {
+              try {
+                const originalTimesheet = timesheets.find(t => t.id === timesheet.id);
+                const { data: rates } = await supabase.rpc('get_machine_rate', {
+                  _machine_id: usage.machine_id,
+                  _project_id: group.projectId,
+                  _rate_date: originalTimesheet?.date,
+                });
+
+                if (rates && rates.length > 0) {
+                  const rateData = rates[0];
+                  const hourCost = (usage.qty_hours || 0) * (rateData.rate_hour || 0);
+                  const dayCost = (usage.qty_days || 0) * (rateData.rate_day || 0);
+                  totalMachineCosts += hourCost + dayCost;
+                }
+              } catch (err) {
+                console.warn('Failed to fetch rate for machine:', err);
+              }
+            }
+          }
+        }
+      }
+
+      const totalCosts = totalStaffCosts + totalMachineCosts;
+
+      // Create the weekly statement
+      const { data: statement, error: statementError } = await supabase
+        .from('weekly_statements')
+        .insert({
+          project_id: group.projectId,
+          week_number: group.weekNumber,
+          year: group.year,
+          week_start: weekStart,
+          week_end: weekEnd,
+          status: 'DRAFT',
+          total_hours: totalHours,
+          total_staff_costs: totalStaffCosts,
+          total_machine_costs: totalMachineCosts,
+          total_costs: totalCosts,
+          btw_percentage: 21.0,
+        })
+        .select()
+        .single();
+
+      if (statementError) throw statementError;
+
+      console.log('✅ Weekly statement created:', statement.id);
+      return statement.id;
+    } catch (error: any) {
+      console.error('Error generating weekly statement:', error);
+      throw error;
+    }
+  };
+
   const handleLockAll = async (group: WeekProjectGroup) => {
     const timesheetsToLock = group.timesheets.filter(ts => ts.status === 'SUBMITTED');
 
@@ -463,6 +758,53 @@ const TimesheetOverview = ({ onNavigateToStatements }: TimesheetOverviewProps) =
             : ts
         )
       );
+
+      // Auto-generate weekly statement and work order
+      try {
+        const statementId = await generateWeeklyStatement(group);
+        toast({
+          title: 'Weekstaat aangemaakt',
+          description: `Weekstaat voor week ${group.weekNumber} is automatisch gegenereerd`,
+        });
+
+        // Auto-generate work order from the weekly statement
+        try {
+          await generateWorkOrder(statementId);
+          toast({
+            title: 'Opdrachtbon aangemaakt',
+            description: 'De opdrachtbon is automatisch gegenereerd en staat klaar om te verzenden',
+          });
+
+          // Navigate directly to work orders tab to show the newly created work order
+          navigate('/office', {
+            state: { activeTab: 'workorders' },
+            replace: false
+          });
+
+          console.log('✅ Navigating to work orders tab');
+        } catch (workOrderError: any) {
+          console.error('Error generating work order:', workOrderError);
+          toast({
+            title: 'Fout bij opdrachtbon',
+            description: workOrderError.message || 'Weekstaat is aangemaakt maar opdrachtbon kon niet worden gegenereerd',
+            variant: 'destructive',
+          });
+          // Navigate to statements tab on error
+          navigate('/office', {
+            state: { activeTab: 'statements' },
+            replace: false
+          });
+        }
+      } catch (statementError: any) {
+        console.error('Error generating statement:', statementError);
+        toast({
+          title: 'Fout bij weekstaat',
+          description: statementError.message || 'Kon weekstaat niet automatisch aanmaken',
+          variant: 'destructive',
+        });
+        // Still navigate to statements tab so user can manually create
+        checkAutoNavigate('timesheet_approved', 'office_timesheets', navigate);
+      }
     } catch (err: any) {
       console.error('Error locking timesheets:', err);
       toast({
@@ -541,6 +883,8 @@ const TimesheetOverview = ({ onNavigateToStatements }: TimesheetOverviewProps) =
       <TimesheetDetail
         timesheetId={selectedTimesheetId}
         onBack={handleBackToList}
+        showApproveButton={true}
+        onApproved={handleBackToList}
       />
     );
   }

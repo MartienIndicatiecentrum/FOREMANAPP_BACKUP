@@ -14,6 +14,7 @@ import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { useToast } from '@/hooks/use-toast';
 import { supabase } from '@/integrations/supabase/client';
+import { generateWorkOrderFromWeeklyStatement } from '@/lib/api';
 import {
   Loader2,
   Calendar,
@@ -23,10 +24,12 @@ import {
   CheckCircle,
   Lock,
   AlertCircle,
+  FileSignature,
 } from 'lucide-react';
 import { format } from 'date-fns';
 import { nl } from 'date-fns/locale';
 import NextStepNotification from '@/components/ui/next-step-notification';
+import { useNavigate } from 'react-router-dom';
 
 interface WeeklyStatementDetailProps {
   statementId: string;
@@ -94,11 +97,13 @@ const WeeklyStatementDetail = ({
   onApproved,
 }: WeeklyStatementDetailProps) => {
   const { toast } = useToast();
+  const navigate = useNavigate();
   const [loading, setLoading] = useState(true);
   const [statement, setStatement] = useState<Statement | null>(null);
   const [timesheets, setTimesheets] = useState<Timesheet[]>([]);
   const [pin, setPin] = useState('');
   const [approving, setApproving] = useState(false);
+  const [generatingWorkOrder, setGeneratingWorkOrder] = useState(false);
   const [showNextStepNotification, setShowNextStepNotification] = useState(false);
 
   useEffect(() => {
@@ -110,11 +115,10 @@ const WeeklyStatementDetail = ({
   const fetchStatementDetails = async () => {
     setLoading(true);
     try {
-      // Fetch statement details
+      // Fetch statement details WITHOUT nested joins first
       const { data: statementData, error: statementError } = await supabase
         .from('weekly_statements')
-        .select(
-          `
+        .select(`
           id,
           week_number,
           year,
@@ -128,24 +132,39 @@ const WeeklyStatementDetail = ({
           btw_percentage,
           btw_amount,
           total_including_btw,
-          project:projects(
-            id,
-            name,
-            client:clients(name)
-          )
-        `
-        )
+          project_id
+        `)
         .eq('id', statementId)
         .single();
 
       if (statementError) throw statementError;
-      setStatement(statementData as Statement);
+
+      // Fetch project separately with client
+      const { data: projectData, error: projectError } = await supabase
+        .from('projects')
+        .select(`
+          id,
+          name,
+          client:clients(name)
+        `)
+        .eq('id', statementData.project_id)
+        .single();
+
+      if (projectError) throw projectError;
+
+      // Combine the data
+      const combinedStatement = {
+        ...statementData,
+        project: projectData,
+      };
+
+      setStatement(combinedStatement as Statement);
 
       // Fetch locations for this project to get location IDs
       const { data: locations, error: locationsError } = await supabase
         .from('locations')
         .select('id, name')
-        .eq('project_id', statementData.project.id);
+        .eq('project_id', statementData.project_id);
 
       if (locationsError) throw locationsError;
 
@@ -260,13 +279,59 @@ const WeeklyStatementDetail = ({
       setTimesheets(timesheetsWithData);
     } catch (err: any) {
       console.error('Error fetching statement details:', err);
+
+      // Show detailed error message
+      const errorMessage = err?.message || 'Kon details niet laden';
+      const errorDetails = err?.details || '';
+      const errorHint = err?.hint || '';
+
+      console.error('Error details:', { errorMessage, errorDetails, errorHint });
+
       toast({
         title: 'Fout bij laden',
-        description: err.message || 'Kon details niet laden',
+        description: `${errorMessage}${errorDetails ? ` - ${errorDetails}` : ''}${errorHint ? ` (${errorHint})` : ''}`,
         variant: 'destructive',
       });
     } finally {
       setLoading(false);
+    }
+  };
+
+  const generateWorkOrder = async () => {
+    if (!statement) return;
+
+    setGeneratingWorkOrder(true);
+
+    try {
+      // Use the API function to generate work order
+      const result = await generateWorkOrderFromWeeklyStatement({
+        weeklyStatementId: statementId,
+      });
+
+      toast({
+        title: 'Opdrachtbon aangemaakt',
+        description: `Opdrachtbon ${result.workOrderNumber} is succesvol aangemaakt.`,
+      });
+
+      // Close dialog
+      onOpenChange(false);
+
+      // Navigate to office page with workorders tab active
+      navigate('/office', { state: { activeTab: 'workorders' } });
+
+      // Refresh the parent list if callback provided
+      if (onApproved) {
+        onApproved();
+      }
+    } catch (err: any) {
+      console.error('Error generating work order:', err);
+      toast({
+        title: 'Fout bij aanmaken opdrachtbon',
+        description: err.message || 'Er is een fout opgetreden',
+        variant: 'destructive',
+      });
+    } finally {
+      setGeneratingWorkOrder(false);
     }
   };
 
@@ -281,17 +346,29 @@ const WeeklyStatementDetail = ({
     }
 
     setApproving(true);
+
     try {
-      const { error } = await supabase
+      console.log('Starting approval for statement:', statementId);
+
+      const { data, error } = await supabase
         .from('weekly_statements')
         .update({
           status: 'APPROVED',
           approved_at: new Date().toISOString(),
           updated_at: new Date().toISOString(),
         })
-        .eq('id', statementId);
+        .eq('id', statementId)
+        .select()
+        .single();
 
-      if (error) throw error;
+      console.log('Approval response:', { data, error });
+
+      if (error) {
+        console.error('Approval error:', error);
+        throw error;
+      }
+
+      console.log('Statement approved successfully');
 
       toast({
         title: 'Afrekenstaat goedgekeurd',
@@ -299,6 +376,14 @@ const WeeklyStatementDetail = ({
       });
 
       setPin('');
+
+      // Call onApproved callback first
+      if (onApproved) {
+        console.log('Calling onApproved callback');
+        onApproved();
+      }
+
+      // Close dialog
       onOpenChange(false);
 
       // Show next step notification after dialog closes
@@ -306,15 +391,22 @@ const WeeklyStatementDetail = ({
         setShowNextStepNotification(true);
       }, 300);
 
-      if (onApproved) onApproved();
     } catch (err: any) {
       console.error('Error approving statement:', err);
+
+      const errorMessage = err?.message || 'Kon afrekenstaat niet goedkeuren';
+      const errorDetails = err?.details || '';
+      const errorHint = err?.hint || '';
+
+      console.error('Error details:', { errorMessage, errorDetails, errorHint });
+
       toast({
         title: 'Fout bij goedkeuren',
-        description: err.message || 'Kon afrekenstaat niet goedkeuren',
+        description: `${errorMessage}${errorDetails ? ` - ${errorDetails}` : ''}`,
         variant: 'destructive',
       });
     } finally {
+      console.log('Setting approving to false');
       setApproving(false);
     }
   };
@@ -427,6 +519,33 @@ const WeeklyStatementDetail = ({
                       </span>
                     </div>
                   </div>
+
+                  {/* Generate Work Order Button for APPROVED statements */}
+                  {statement.status === 'APPROVED' && (
+                    <div className="pt-4 border-t">
+                      <Button
+                        onClick={generateWorkOrder}
+                        disabled={generatingWorkOrder}
+                        className="w-full"
+                        size="lg"
+                      >
+                        {generatingWorkOrder ? (
+                          <>
+                            <Loader2 className="mr-2 h-5 w-5 animate-spin" />
+                            Opdrachtbon aanmaken...
+                          </>
+                        ) : (
+                          <>
+                            <FileSignature className="mr-2 h-5 w-5" />
+                            Genereer Opdrachtbon
+                          </>
+                        )}
+                      </Button>
+                      <p className="text-xs text-muted-foreground text-center mt-2">
+                        Een opdrachtbon wordt automatisch aangemaakt met de gegevens van deze afrekenstaat
+                      </p>
+                    </div>
+                  )}
                 </CardContent>
               </Card>
             </TabsContent>

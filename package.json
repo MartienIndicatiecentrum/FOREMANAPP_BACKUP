@@ -23,7 +23,8 @@
     "test:accessibility": "playwright test accessibility",
     "test:responsive": "playwright test responsive",
     "test:performance": "playwright test performance",
-    "test:report": "playwright show-report"
+    "test:report": "playwright show-report",
+    "start": "serve -s dist -l $PORT"
   },
   "dependencies": {
     "@capacitor/android": "^7.4.3",
@@ -102,6 +103,7 @@
     "globals": "^15.15.0",
     "lovable-tagger": "^1.1.10",
     "postcss": "^8.5.6",
+    "serve": "^14.2.5",
     "sharp": "^0.34.4",
     "tailwindcss": "^3.4.17",
     "typescript": "^5.8.3",

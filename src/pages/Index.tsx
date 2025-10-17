@@ -2,12 +2,19 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '@/hooks/useAuth';
 import { Button } from '@/components/ui/button';
-import { HardHat, ArrowRight, Building2, ClipboardList, Loader2, FileCheck } from 'lucide-react';
+import { HardHat, ArrowRight, Building2, ClipboardList, Loader2, FileCheck, FlaskConical } from 'lucide-react';
+import { isProduction, enableTestMode } from '@/lib/test-mode';
 
 const Index = () => {
   const { user, userRole, loading, signOut } = useAuth();
   const navigate = useNavigate();
   const [loadingTimeout, setLoadingTimeout] = useState(false);
+  const showTestMode = !isProduction();
+
+  const handleTestModeClick = () => {
+    enableTestMode();
+    window.location.href = '/foreman';
+  };
 
   useEffect(() => {
     if (!loading && user && userRole) {
@@ -94,7 +101,7 @@ const Index = () => {
             Professioneel tijdregistratie en facturatie systeem voor de bouw
           </p>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-8 max-w-5xl mx-auto" role="list">
+          <div className={`grid grid-cols-1 ${showTestMode ? 'md:grid-cols-4' : 'md:grid-cols-3'} gap-4 mb-8 max-w-6xl mx-auto`} role="list">
             <button
               onClick={() => navigate('/auth?mode=foreman')}
               className="p-6 rounded-lg bg-card border shadow-soft hover:shadow-medium hover:border-primary/50 transition-all cursor-pointer text-center group"
@@ -143,6 +150,40 @@ const Index = () => {
                 <ArrowRight className="h-4 w-4 group-hover:translate-x-1 transition-transform" aria-hidden="true" />
               </div>
             </button>
+
+            {/* Test Mode Card - Only in Development */}
+            {showTestMode && (
+              <button
+                onClick={handleTestModeClick}
+                className="p-6 rounded-lg bg-card border-2 border-orange-500/50 shadow-soft hover:shadow-medium hover:border-orange-500 transition-all cursor-pointer text-center group relative overflow-hidden"
+                role="listitem"
+                aria-label="Start test modus"
+              >
+                {/* Background effect */}
+                <div className="absolute inset-0 bg-gradient-to-br from-orange-500/5 to-amber-500/5 opacity-0 group-hover:opacity-100 transition-opacity" aria-hidden="true" />
+
+                <div className="relative">
+                  <FlaskConical className="h-8 w-8 text-orange-500 mb-3 mx-auto group-hover:scale-110 transition-transform" aria-hidden="true" />
+                  <h3 className="font-semibold mb-2 flex items-center justify-center gap-2">
+                    Test Modus
+                    <span className="text-[10px] bg-orange-500 text-white px-1.5 py-0.5 rounded">DEV</span>
+                  </h3>
+                  <p className="text-sm text-muted-foreground mb-3">
+                    Automatische workflow testing
+                  </p>
+                  <div className="flex items-center justify-center gap-2 text-orange-500 text-sm font-medium">
+                    Start Test
+                    <ArrowRight className="h-4 w-4 group-hover:translate-x-1 transition-transform" aria-hidden="true" />
+                  </div>
+
+                  {/* Info badges */}
+                  <div className="mt-3 flex flex-wrap gap-1 justify-center text-[10px] text-muted-foreground">
+                    <span className="bg-muted px-2 py-0.5 rounded">No Auth</span>
+                    <span className="bg-muted px-2 py-0.5 rounded">Auto-flow</span>
+                  </div>
+                </div>
+              </button>
+            )}
           </div>
         </main>
       </div>

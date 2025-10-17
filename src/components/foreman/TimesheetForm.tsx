@@ -110,7 +110,7 @@ const generateUniqueId = () => {
   return `entry-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
 };
 
-const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null; onSuccess: () => void }) => {
+const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null; onSuccess: (timesheetId: string) => void }) => {
   const { user, session } = useAuth();
   const { toast } = useToast();
   const [loading, setLoading] = useState(false);
@@ -376,14 +376,13 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
         errorHint: staffRes.error?.hint
       });
 
-      // Fetch other data
-      const [locationsRes, functionsRes, machinesRes, projectsRes, clientsRes, savedEmailsRes] = await Promise.all([
+      // Fetch critical data first
+      const [locationsRes, functionsRes, machinesRes, projectsRes, clientsRes] = await Promise.all([
         supabase.from('locations').select('id, name, project:projects(name, client:clients(name))').eq('active', true),
         supabase.from('functions').select('id, code, label'),
         supabase.from('machines').select('id, name, unit').eq('active', true),
         supabase.from('projects').select('id, name, client:clients(name)').eq('active', true),
         supabase.from('clients').select('id, name').eq('active', true),
-        supabase.from('v_saved_emails').select('id, email, label').order('usage_count', { ascending: false }),
       ]);
 
       console.log('📍 Locations Query Result:', {
@@ -463,7 +462,22 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
       if (machinesRes.data) setMachines(machinesRes.data);
       if (projectsRes.data) setProjects(projectsRes.data as any);
       if (clientsRes.data) setClients(clientsRes.data as any);
-      if (savedEmailsRes.data) setSavedEmails(savedEmailsRes.data as any);
+
+      // Fetch saved emails separately (non-blocking) to prevent form loading delays
+      try {
+        const savedEmailsRes = await supabase
+          .from('v_saved_emails')
+          .select('id, email, label')
+          .order('usage_count', { ascending: false });
+
+        if (savedEmailsRes.data) {
+          setSavedEmails(savedEmailsRes.data as any);
+        } else if (savedEmailsRes.error) {
+          console.warn('⚠️ Saved emails query failed (non-critical):', savedEmailsRes.error);
+        }
+      } catch (emailError) {
+        console.warn('⚠️ Failed to load saved emails (non-critical):', emailError);
+      }
 
       setDebugInfo(debugLog);
     } catch (error) {
@@ -1695,7 +1709,40 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
           throw new Error('Geen medewerker-ID gevonden. Neem contact op met de beheerder om je account te koppelen.');
         }
 
+        // Check if timesheet already exists for this combination
+        console.log('🔍 Checking for existing timesheet...', { staffId, date, locationId });
+
+        const { data: existingTimesheet, error: checkError } = await supabase
+          .from('timesheets')
+          .select('id, status')
+          .eq('foreman_id', staffId)
+          .eq('date', date)
+          .eq('location_id', locationId)
+          .maybeSingle();
+
+        if (checkError) {
+          console.error('❌ Error checking existing timesheet:', checkError);
+          throw checkError;
+        }
+
+        if (existingTimesheet) {
+          console.log('⚠️ Timesheet already exists:', existingTimesheet.id);
+
+          // Show error toast with helpful message
+          toast({
+            title: 'Dagstaat bestaat al',
+            description: `Er bestaat al een dagstaat voor deze datum en locatie. Bewerk de bestaande dagstaat of kies een andere datum/locatie.`,
+            variant: 'destructive',
+            duration: 5000,
+          });
+
+          // Optionally navigate to the existing timesheet
+          setSaving(false);
+          return;
+        }
+
         // Create new timesheet
+        console.log('✅ No existing timesheet found, creating new one...');
         const { data, error: timesheetError } = await supabase
           .from('timesheets')
           .insert({
@@ -1945,12 +1992,25 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
       setDailyHours([]);
       setOvertimeHours([]);
 
-      onSuccess();
+      onSuccess(timesheet.id);
     } catch (error: any) {
       console.error('Error saving timesheet:', error);
+
+      // Better error messages for common errors
+      let errorTitle = 'Fout bij opslaan';
+      let errorDescription = error.message;
+
+      if (error.code === '23505' || error.message?.includes('unique_foreman_date_location')) {
+        errorTitle = 'Dagstaat bestaat al';
+        errorDescription = 'Er bestaat al een dagstaat voor deze datum en locatie. Bewerk de bestaande dagstaat of kies een andere datum/locatie.';
+      } else if (error.message?.includes('break_minutes') || error.message?.includes('zzp')) {
+        errorTitle = 'Database schema fout';
+        errorDescription = 'De database schema is niet up-to-date. Herlaad de pagina en probeer opnieuw.';
+      }
+
       toast({
-        title: 'Fout bij opslaan',
-        description: error.message,
+        title: errorTitle,
+        description: errorDescription,
         variant: 'destructive',
       });
     } finally {

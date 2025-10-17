@@ -1,6 +1,8 @@
 import { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useAuth } from '@/hooks/useAuth';
 import { supabase } from '@/integrations/supabase/client';
+import { checkAutoNavigate } from '@/lib/workflow-navigator';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -27,7 +29,8 @@ import {
   Mail,
   Eye,
   X,
-  Building2
+  Building2,
+  Check
 } from 'lucide-react';
 import { format } from 'date-fns';
 import { nl } from 'date-fns/locale';
@@ -56,11 +59,14 @@ interface TimesheetDetailProps {
   timesheetId: string;
   onBack: () => void;
   onEdit?: (timesheetId: string) => void;
+  showApproveButton?: boolean; // For Office use - allows approving timesheets
+  onApproved?: () => void; // Callback after approval
 }
 
-const TimesheetDetail = ({ timesheetId, onBack, onEdit }: TimesheetDetailProps) => {
+const TimesheetDetail = ({ timesheetId, onBack, onEdit, showApproveButton = false, onApproved }: TimesheetDetailProps) => {
   const { user } = useAuth();
   const { toast } = useToast();
+  const navigate = useNavigate();
   const [timesheet, setTimesheet] = useState<any>(null);
   const [loading, setLoading] = useState(true);
 
@@ -459,6 +465,39 @@ const TimesheetDetail = ({ timesheetId, onBack, onEdit }: TimesheetDetailProps) 
       console.error('Error unlocking timesheet:', error);
       toast({
         title: 'Fout bij ontgrendelen',
+        description: error.message,
+        variant: 'destructive',
+      });
+    }
+  };
+
+  const handleApprove = async () => {
+    try {
+      const { error } = await supabase
+        .from('timesheets')
+        .update({ status: 'LOCKED' })
+        .eq('id', timesheetId);
+
+      if (error) throw error;
+
+      toast({
+        title: 'Dagstaat goedgekeurd',
+        description: 'De dagstaat is goedgekeurd voor verdere verwerking',
+      });
+
+      // Trigger workflow navigation
+      checkAutoNavigate('timesheet_approved', 'office_timesheets', navigate);
+
+      // Call callback if provided
+      if (onApproved) {
+        onApproved();
+      }
+
+      fetchTimesheet(); // Refresh to show new status
+    } catch (error: any) {
+      console.error('Error approving timesheet:', error);
+      toast({
+        title: 'Fout bij goedkeuren',
         description: error.message,
         variant: 'destructive',
       });
@@ -985,6 +1024,15 @@ const TimesheetDetail = ({ timesheetId, onBack, onEdit }: TimesheetDetailProps) 
               <Mail className="h-4 w-4" />
               Email PDF
             </Button>
+            {timesheet.status === 'SUBMITTED' && showApproveButton && (
+              <Button
+                onClick={handleApprove}
+                className="gap-2 bg-green-600 hover:bg-green-700 text-white"
+              >
+                <Check className="h-4 w-4" />
+                Keur goed
+              </Button>
+            )}
             {timesheet.status === 'DRAFT' && (
               <>
                 {onEdit && (

@@ -17,6 +17,7 @@ import {
   TabsTrigger,
   TabsContent,
 } from '@/components/ui/tabs';
+import { useNavigate } from 'react-router-dom';
 
 interface WeeklyStatement {
   id: string;
@@ -43,6 +44,7 @@ interface WeeklyStatement {
 
 const WeeklyStatementList = () => {
   const { toast } = useToast();
+  const navigate = useNavigate();
   const [statements, setStatements] = useState<WeeklyStatement[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -241,10 +243,10 @@ const WeeklyStatementList = () => {
         description: `Opdrachtbon ${woNumber} is succesvol aangemaakt.`,
       });
 
-      console.log('Step 6: Refreshing statements list...');
-      // Refresh statements list
-      await fetchStatements();
-      console.log('Step 6: ✓ Statements list refreshed');
+      console.log('Step 6: Navigating to work orders tab...');
+      // Navigate to office page with workorders tab active
+      navigate('/office', { state: { activeTab: 'workorders' } });
+      console.log('Step 6: ✓ Navigation initiated');
     } catch (err: any) {
       clearTimeout(queryTimeout);
 

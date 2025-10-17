@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useState, useEffect } from 'react';
+import { useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '@/hooks/useAuth';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -16,12 +16,47 @@ import StaffManagement from '@/components/office/StaffManagement';
 import PDFSettings from '@/components/office/PDFSettings';
 import WorkOrderManagement from '@/components/office/WorkOrderManagement';
 import AppGuideDialog from '@/components/ui/app-guide-dialog';
+import { TestModeToggle } from '@/components/test-mode/TestModeToggle';
+import { TestModeMenu } from '@/components/test-mode/TestModeMenu';
+import { WorkflowNavigatorToggle } from '@/components/workflow/WorkflowNavigatorToggle';
+import { safeTestModeCheck, isProduction } from '@/lib/test-mode';
+import { setupWorkflowListeners } from '@/lib/test-workflow-automation';
+import { checkAutoNavigate } from '@/lib/workflow-navigator';
 
 const Office = () => {
   const { signOut, user } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
   const [activeTab, setActiveTab] = useState('dashboard');
   const [statementPreFill, setStatementPreFill] = useState<{projectId: string; year: number; weekNumber: number} | null>(null);
+  const [workflowContext, setWorkflowContext] = useState<any>(null);
+
+  // Check for navigation state to set active tab and workflow context
+  useEffect(() => {
+    const state = location.state as { activeTab?: string; workflowContext?: any } | null;
+    if (state?.activeTab) {
+      setActiveTab(state.activeTab);
+    }
+    if (state?.workflowContext) {
+      console.log('🧭 Office received workflow context:', state.workflowContext);
+      setWorkflowContext(state.workflowContext);
+    }
+    // Clear the state after using it
+    if (state?.activeTab || state?.workflowContext) {
+      navigate(location.pathname, { replace: true, state: {} });
+    }
+  }, [location, navigate]);
+
+  // Test mode: Listen for workflow navigation events
+  useEffect(() => {
+    if (safeTestModeCheck()) {
+      const cleanup = setupWorkflowListeners((step) => {
+        console.log('🧪 Workflow event: navigating to', step);
+        setActiveTab(step);
+      });
+      return cleanup;
+    }
+  }, []);
 
   const handleNavigateToStatements = (projectId: string, year: number, weekNumber: number) => {
     setStatementPreFill({ projectId, year, weekNumber });
@@ -51,6 +86,7 @@ const Office = () => {
           </div>
           <div className="flex items-center gap-2">
             <AppGuideDialog variant="office" onNavigate={setActiveTab} />
+            {!isProduction() && <TestModeMenu />}
             <Button
               variant="outline"
               size="sm"
@@ -70,6 +106,20 @@ const Office = () => {
       </header>
 
       <main id="main-content" className="container mx-auto px-4 py-6">
+        {/* Test Mode Toggle */}
+        {safeTestModeCheck() && (
+          <div className="mb-6">
+            <TestModeToggle />
+          </div>
+        )}
+
+        {/* Workflow Navigator */}
+        {!isProduction() && (
+          <div className="mb-6">
+            <WorkflowNavigatorToggle />
+          </div>
+        )}
+
         <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
           <TabsList className="grid w-full grid-cols-9">
             <TabsTrigger value="dashboard">
@@ -121,7 +171,10 @@ const Office = () => {
                 <CardDescription>Ingediende dagstaten van voormannen</CardDescription>
               </CardHeader>
               <CardContent>
-                <TimesheetOverview onNavigateToStatements={handleNavigateToStatements} />
+                <TimesheetOverview
+                  onNavigateToStatements={handleNavigateToStatements}
+                  workflowContext={workflowContext}
+                />
               </CardContent>
             </Card>
           </TabsContent>
@@ -136,7 +189,10 @@ const Office = () => {
                 <WeeklyStatementGenerator
                   onSuccess={() => {
                     setStatementPreFill(null);
-                    window.location.reload();
+                    // Trigger workflow navigation to workorders tab
+                    checkAutoNavigate('statement_generated', 'office_statements', navigate);
+                    // Reload after navigation delay
+                    setTimeout(() => window.location.reload(), 2000);
                   }}
                   preFill={statementPreFill}
                   onClearPreFill={() => setStatementPreFill(null)}
