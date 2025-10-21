@@ -68,6 +68,7 @@ const TimesheetList = ({ onEdit }: TimesheetListProps) => {
   const { toast } = useToast();
   const [timesheets, setTimesheets] = useState<Timesheet[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadTimedOut, setLoadTimedOut] = useState(false);
   const [selectedTimesheetId, setSelectedTimesheetId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -79,7 +80,17 @@ const TimesheetList = ({ onEdit }: TimesheetListProps) => {
   const fetchTimesheets = async () => {
     if (!user) return;
 
+    setLoadTimedOut(false);
     setLoading(true);
+    const timeoutId = setTimeout(() => {
+      setLoadTimedOut(true);
+      setLoading(false);
+      toast({
+        title: 'Traag antwoord',
+        description: 'Dagstaten laden duurde te lang. Probeer opnieuw.',
+        variant: 'destructive',
+      });
+    }, 8000);
     try {
       // Get staff_id for current user
       const { data: staffRecord, error: staffError } = await supabase
@@ -268,6 +279,7 @@ const TimesheetList = ({ onEdit }: TimesheetListProps) => {
       });
       setTimesheets([]);
     } finally {
+      clearTimeout(timeoutId);
       setLoading(false);
     }
   };
@@ -296,8 +308,11 @@ const TimesheetList = ({ onEdit }: TimesheetListProps) => {
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center py-12">
+      <div className="flex flex-col items-center justify-center py-12 gap-3">
         <Loader2 className="h-8 w-8 animate-spin text-primary" />
+        {loadTimedOut && (
+          <Button size="sm" variant="outline" onClick={fetchTimesheets}>Probeer opnieuw</Button>
+        )}
       </div>
     );
   }

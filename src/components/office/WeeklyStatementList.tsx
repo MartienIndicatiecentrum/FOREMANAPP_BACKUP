@@ -50,7 +50,7 @@ const WeeklyStatementList = () => {
   const [error, setError] = useState<string | null>(null);
   const [selectedStatementId, setSelectedStatementId] = useState<string | null>(null);
   const [detailDialogOpen, setDetailDialogOpen] = useState(false);
-  const [statusFilter, setStatusFilter] = useState<'DRAFT' | 'APPROVED' | 'ALL'>('DRAFT');
+  const [statusFilter, setStatusFilter] = useState<'DRAFT' | 'APPROVED' | 'ALL'>('ALL');
   const [generatingWorkOrder, setGeneratingWorkOrder] = useState<string | null>(null);
 
   useEffect(() => {

@@ -170,15 +170,11 @@ const TimesheetDetail = ({ timesheetId, onBack, onEdit, showApproveButton = fals
           ),
           timesheet_entries(
             id,
-            staff:staff(full_name, zzp),
+            staff:staff(full_name),
             function:functions(code, label),
-            hours_decimal,
-            break_minutes,
-            notes,
-            overtime_enabled,
-            overtime_day,
+            regular_hours,
             overtime_hours,
-            zzp,
+            notes,
             machine_usage(
               id,
               machine:machines(name, unit),
@@ -631,12 +627,12 @@ const TimesheetDetail = ({ timesheetId, onBack, onEdit, showApproveButton = fals
 
       const isZZP = entry.zzp || entry.staff.zzp === 'true';
       const hourlyRate = isZZP ? config.zzp_hourly_rate : config.regular_hourly_rate;
-      const entryCost = entry.hours_decimal * hourlyRate;
+      const entryCost = entry.regular_hours * hourlyRate;
 
       if (config.show_costs) {
         totalCost += entryCost;
       }
-      totalHours += entry.hours_decimal;
+      totalHours += entry.regular_hours;
 
       doc.setFont('helvetica', 'bold');
       let workerText = `${idx + 1}. ${entry.staff.full_name}`;
@@ -651,7 +647,7 @@ const TimesheetDetail = ({ timesheetId, onBack, onEdit, showApproveButton = fals
       yPos += 5;
 
       // Hours and break info
-      let hoursBreakText = `${config.label_hours}: ${entry.hours_decimal}u`;
+      let hoursBreakText = `${config.label_hours}: ${entry.regular_hours}u`;
       if (config.show_break_minutes) {
         hoursBreakText += ` | ${config.label_break}: ${entry.break_minutes} min`;
       }
@@ -859,7 +855,7 @@ const TimesheetDetail = ({ timesheetId, onBack, onEdit, showApproveButton = fals
         workers: timesheet.timesheet_entries.map((entry: any) => ({
           name: entry.staff.full_name,
           function: entry.function.label,
-          hours: entry.hours_decimal,
+          hours: entry.regular_hours,
           break: entry.break_minutes,
           overtime: entry.overtime_enabled ? `${entry.overtime_day}: ${entry.overtime_hours} uur` : null,
           notes: entry.notes || '',
@@ -1159,7 +1155,7 @@ const TimesheetDetail = ({ timesheetId, onBack, onEdit, showApproveButton = fals
                   <div className="grid grid-cols-2 gap-4 text-sm">
                     <div>
                       <span className="text-muted-foreground">Uren:</span>
-                      <span className="font-medium ml-2">{entry.hours_decimal}u</span>
+                      <span className="font-medium ml-2">{entry.regular_hours}u</span>
                     </div>
                     <div>
                       <span className="text-muted-foreground">Pauze:</span>

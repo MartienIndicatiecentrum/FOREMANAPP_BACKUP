@@ -1,6 +1,8 @@
 import { useState, useMemo } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '@/hooks/useAuth';
+import { useToast } from '@/hooks/use-toast';
+import { supabase } from '@/integrations/supabase/client';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -9,39 +11,92 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { HardHat, Loader2, ClipboardList, Building2, ArrowLeft } from 'lucide-react';
 import { PasswordStrengthMeter } from '@/components/ui/password-strength-meter';
 import { calculatePasswordStrength } from '@/lib/password-validation';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from '@/components/ui/dialog';
 
 const Auth = () => {
   const [searchParams] = useSearchParams();
   const mode = searchParams.get('mode') as 'foreman' | 'office' | null;
 
   const [isLoading, setIsLoading] = useState(false);
+  const [loginTimedOut, setLoginTimedOut] = useState(false);
   const [loginEmail, setLoginEmail] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
   const [signupEmail, setSignupEmail] = useState('');
   const [signupPassword, setSignupPassword] = useState('');
   const [signupFullName, setSignupFullName] = useState('');
+  const [resetEmail, setResetEmail] = useState('');
+  const [isResetting, setIsResetting] = useState(false);
 
   const { signIn, signUp } = useAuth();
+  const { toast } = useToast();
   const navigate = useNavigate();
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsLoading(true);
 
-    const { error } = await signIn(loginEmail, loginPassword);
+    // Create a timeout promise to prevent infinite loading
+    // Using direct API calls should be much faster, so shorter timeout is OK
+    const timeoutPromise = new Promise((_, reject) => {
+      setTimeout(() => reject(new Error('Login timeout - verzoek duurde te lang')), 8000);
+    });
 
-    if (!error) {
-      // Redirect based on selected mode, or to home for role detection
-      if (mode === 'foreman') {
-        navigate('/foreman');
-      } else if (mode === 'office') {
-        navigate('/office');
-      } else {
-        navigate('/');
+    try {
+      // Get values directly from form inputs as fallback
+      const emailInput = (e.target as HTMLFormElement).querySelector('input[type="email"]') as HTMLInputElement;
+      const passwordInput = (e.target as HTMLFormElement).querySelector('input[type="password"]') as HTMLInputElement;
+      
+      // Normalize user input to avoid invisible/accidental whitespace issues
+      const normalizedEmail = (loginEmail || emailInput?.value || '').trim();
+      const normalizedPassword = (loginPassword || passwordInput?.value || '').trim();
+
+      // Race between login and timeout
+      const { error } = await Promise.race([
+        signIn(normalizedEmail, normalizedPassword),
+        timeoutPromise
+      ]) as { error: any };
+
+      if (!error) {
+        setLoginTimedOut(false);
+        // Redirect based on selected mode, or to home for role detection
+        if (mode === 'foreman') {
+          navigate('/foreman');
+        } else if (mode === 'office') {
+          navigate('/office');
+        } else {
+          navigate('/');
+        }
       }
+    } catch (error: any) {
+      console.error('Unexpected error during login:', error);
+      // Show user-friendly error message
+      if (error.message?.includes('timeout')) {
+        setLoginTimedOut(true);
+        // Timeout error - show specific message with troubleshooting steps
+        toast({
+          title: 'Verbindingsprobleem',
+          description: 'De inlogpoging duurt te lang. Mogelijke oorzaken:\n• Langzame internetverbinding\n• Supabase service tijdelijk niet beschikbaar\n• Project gepauzeerd (gratis tier)\n\nProbeer opnieuw of controleer je verbinding.',
+          variant: 'destructive',
+          duration: 8000,
+        });
+      } else {
+        setLoginTimedOut(false);
+        toast({
+          title: 'Fout bij inloggen',
+          description: error.message || 'Er is een onverwachte fout opgetreden',
+          variant: 'destructive',
+        });
+      }
+    } finally {
+      setIsLoading(false);
     }
-
-    setIsLoading(false);
   };
 
   const handleSignup = async (e: React.FormEvent) => {
@@ -63,6 +118,39 @@ const Auth = () => {
     }
 
     setIsLoading(false);
+  };
+
+  const handlePasswordReset = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setIsResetting(true);
+
+    try {
+      const { error } = await supabase.auth.resetPasswordForEmail(resetEmail, {
+        redirectTo: `${window.location.origin}/auth?mode=reset`,
+      });
+
+      if (error) {
+        toast({
+          title: 'Fout bij wachtwoord reset',
+          description: error.message,
+          variant: 'destructive',
+        });
+      } else {
+        toast({
+          title: 'Email verzonden',
+          description: 'Controleer je email voor de wachtwoord reset link.',
+        });
+        setResetEmail('');
+      }
+    } catch (error: any) {
+      toast({
+        title: 'Fout bij wachtwoord reset',
+        description: error.message || 'Er is een fout opgetreden',
+        variant: 'destructive',
+      });
+    } finally {
+      setIsResetting(false);
+    }
   };
 
   // Calculate password strength for validation
@@ -169,6 +257,61 @@ const Auth = () => {
                     {isLoading && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-label="Bezig met inloggen..." role="status" aria-hidden="true" />}
                     Inloggen
                   </Button>
+
+                  {loginTimedOut && (
+                    <div className="mt-2 rounded border border-destructive/30 bg-destructive/5 p-3 text-sm">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-destructive">Verbindingsprobleem: timeout</span>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={(e) => {
+                            setLoginTimedOut(false);
+                            handleLogin(e as unknown as React.FormEvent);
+                          }}
+                          disabled={isLoading}
+                        >
+                          Probeer opnieuw
+                        </Button>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Password Reset Link */}
+                  <Dialog>
+                    <DialogTrigger asChild>
+                      <Button variant="link" className="w-full text-sm text-muted-foreground" type="button">
+                        Wachtwoord vergeten?
+                      </Button>
+                    </DialogTrigger>
+                    <DialogContent>
+                      <DialogHeader>
+                        <DialogTitle>Wachtwoord resetten</DialogTitle>
+                        <DialogDescription>
+                          Voer je e-mailadres in en we sturen je een link om je wachtwoord opnieuw in te stellen.
+                        </DialogDescription>
+                      </DialogHeader>
+                      <form onSubmit={handlePasswordReset} className="space-y-4">
+                        <div className="space-y-2">
+                          <Label htmlFor="reset-email">E-mailadres</Label>
+                          <Input
+                            id="reset-email"
+                            type="email"
+                            placeholder="naam@voorbeeld.nl"
+                            value={resetEmail}
+                            onChange={(e) => setResetEmail(e.target.value)}
+                            required
+                            disabled={isResetting}
+                          />
+                        </div>
+                        <Button type="submit" className="w-full" disabled={isResetting}>
+                          {isResetting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                          Verstuur reset link
+                        </Button>
+                      </form>
+                    </DialogContent>
+                  </Dialog>
                 </form>
               </TabsContent>
 

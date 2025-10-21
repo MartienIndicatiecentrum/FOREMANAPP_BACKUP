@@ -4,7 +4,9 @@ import { useAuth } from '@/hooks/useAuth';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Building2, LogOut, DollarSign, Users, FileText, Receipt, Wallet, LayoutDashboard, ClipboardList, FileImage, FileSignature } from 'lucide-react';
+import { Building2, LogOut, DollarSign, Users, FileText, Receipt, Wallet, LayoutDashboard, ClipboardList, FileImage, FileSignature, ExternalLink, CheckSquare, Shield } from 'lucide-react';
+import { useToast } from '@/hooks/use-toast';
+import { supabase } from '@/integrations/supabase/client';
 import OfficeDashboard from '@/components/office/OfficeDashboard';
 import RateCardManager from '@/components/office/RateCardManager';
 import TimesheetOverview from '@/components/office/TimesheetOverview';
@@ -19,12 +21,14 @@ import AppGuideDialog from '@/components/ui/app-guide-dialog';
 import { TestModeToggle } from '@/components/test-mode/TestModeToggle';
 import { TestModeMenu } from '@/components/test-mode/TestModeMenu';
 import { WorkflowNavigatorToggle } from '@/components/workflow/WorkflowNavigatorToggle';
+import { PortalSwitcher } from '@/components/ui/portal-switcher';
 import { safeTestModeCheck, isProduction } from '@/lib/test-mode';
 import { setupWorkflowListeners } from '@/lib/test-workflow-automation';
 import { checkAutoNavigate } from '@/lib/workflow-navigator';
 
 const Office = () => {
-  const { signOut, user } = useAuth();
+  const { signOut, emergencyLogout, user, userRole } = useAuth();
+  const { toast } = useToast();
   const navigate = useNavigate();
   const location = useLocation();
   const [activeTab, setActiveTab] = useState('dashboard');
@@ -63,6 +67,7 @@ const Office = () => {
     setActiveTab('statements');
   };
 
+
   return (
     <div className="min-h-screen bg-gradient-to-br from-background via-background to-accent/5">
       {/* Skip to main content link for keyboard navigation */}
@@ -87,17 +92,21 @@ const Office = () => {
           <div className="flex items-center gap-2">
             <AppGuideDialog variant="office" onNavigate={setActiveTab} />
             {!isProduction() && <TestModeMenu />}
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => navigate('/foreman')}
-              aria-label="Test voorman app"
-              className="border-primary/50 hover:bg-primary/10"
+            <PortalSwitcher variant="compact" />
+            <Button 
+              variant="outline" 
+              size="sm" 
+              onClick={async () => {
+                console.log('🔓 [Office] Logout button clicked');
+                try {
+                  await signOut();
+                } catch (error) {
+                  console.error('🔓 [Office] Normal logout failed, using emergency logout:', error);
+                  emergencyLogout();
+                }
+              }} 
+              aria-label="Uitloggen en terug naar inlogpagina"
             >
-              <ClipboardList className="mr-2 h-4 w-4" aria-hidden="true" />
-              Test Voorman App
-            </Button>
-            <Button variant="outline" size="sm" onClick={signOut} aria-label="Uitloggen en terug naar inlogpagina">
               <LogOut className="mr-2 h-4 w-4" aria-hidden="true" />
               Uitloggen
             </Button>
@@ -121,7 +130,7 @@ const Office = () => {
         )}
 
         <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
-          <TabsList className="grid w-full grid-cols-9">
+          <TabsList className="grid w-full grid-cols-10">
             <TabsTrigger value="dashboard">
               <LayoutDashboard className="mr-2 h-4 w-4" aria-hidden="true" />
               Dashboard
@@ -129,6 +138,10 @@ const Office = () => {
             <TabsTrigger value="timesheets">
               <FileText className="mr-2 h-4 w-4" aria-hidden="true" />
               Dagstaten
+            </TabsTrigger>
+            <TabsTrigger value="approve">
+              <CheckSquare className="mr-2 h-4 w-4" aria-hidden="true" />
+              Goedkeuren
             </TabsTrigger>
             <TabsTrigger value="statements">
               <Receipt className="mr-2 h-4 w-4" aria-hidden="true" />
@@ -168,7 +181,22 @@ const Office = () => {
             <Card className="shadow-medium">
               <CardHeader>
                 <CardTitle>Dagstaten Overzicht</CardTitle>
-                <CardDescription>Ingediende dagstaten van voormannen</CardDescription>
+                <CardDescription>Alle dagstaten van voormannen</CardDescription>
+              </CardHeader>
+              <CardContent>
+                <TimesheetOverview
+                  onNavigateToStatements={handleNavigateToStatements}
+                  workflowContext={workflowContext}
+                />
+              </CardContent>
+            </Card>
+          </TabsContent>
+
+          <TabsContent value="approve" className="mt-6">
+            <Card className="shadow-medium">
+              <CardHeader>
+                <CardTitle>Dagstaten Goedkeuren</CardTitle>
+                <CardDescription>Bekijk en keur ingediende dagstaten goed</CardDescription>
               </CardHeader>
               <CardContent>
                 <TimesheetOverview

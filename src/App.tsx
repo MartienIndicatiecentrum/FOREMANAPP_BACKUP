@@ -13,6 +13,9 @@ const Index = lazy(() => import("./pages/Index"));
 const Auth = lazy(() => import("./pages/Auth"));
 const Foreman = lazy(() => import("./pages/Foreman"));
 const Office = lazy(() => import("./pages/Office"));
+const AdminPanel = lazy(() => import("./pages/AdminPanel"));
+const TimesheetApproval = lazy(() => import("./pages/TimesheetApproval"));
+const WorkOrderApproval = lazy(() => import("./pages/WorkOrderApproval"));
 const EnvCheck = lazy(() => import("./pages/EnvCheck"));
 const AuthDebug = lazy(() => import("./pages/AuthDebug"));
 const NotFound = lazy(() => import("./pages/NotFound"));
@@ -21,6 +24,7 @@ const NotFound = lazy(() => import("./pages/NotFound"));
 const ClientPortalAuth = lazy(() => import("./pages/ClientPortalAuth"));
 const ClientPortalRegister = lazy(() => import("./pages/ClientPortalRegister"));
 const ClientPortal = lazy(() => import("./pages/ClientPortal"));
+const InvoiceSend = lazy(() => import("./pages/InvoiceSend"));
 
 const queryClient = new QueryClient();
 
@@ -45,13 +49,17 @@ const App = () => (
             <Route path="/auth" element={<AuthProvider><Auth /></AuthProvider>} />
             <Route path="/foreman" element={<AuthProvider><Foreman /></AuthProvider>} />
             <Route path="/office" element={<AuthProvider><Office /></AuthProvider>} />
+            <Route path="/admin" element={<AuthProvider><AdminPanel /></AuthProvider>} />
+            <Route path="/timesheet-approval/:id" element={<AuthProvider><TimesheetApproval /></AuthProvider>} />
+            <Route path="/work-order-approval/:id" element={<AuthProvider><WorkOrderApproval /></AuthProvider>} />
             <Route path="/env-check" element={<AuthProvider><EnvCheck /></AuthProvider>} />
             <Route path="/auth-debug" element={<AuthProvider><AuthDebug /></AuthProvider>} />
 
-            {/* Client Portal Routes (wrapped in ClientPortalAuthProvider) */}
+            {/* Client Portal Routes (wrapped in AuthProvider for unified auth) */}
             <Route path="/portal/login" element={<ClientPortalAuthProvider><ClientPortalAuth /></ClientPortalAuthProvider>} />
             <Route path="/portal/register" element={<ClientPortalAuthProvider><ClientPortalRegister /></ClientPortalAuthProvider>} />
-            <Route path="/portal" element={<ClientPortalAuthProvider><ClientPortal /></ClientPortalAuthProvider>} />
+            <Route path="/portal" element={<AuthProvider><ClientPortal /></AuthProvider>} />
+            <Route path="/invoice-send/:workOrderId" element={<AuthProvider><InvoiceSend /></AuthProvider>} />
 
             {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
             <Route path="*" element={<NotFound />} />

@@ -12,14 +12,36 @@ import { getSessionMonitor, destroySessionMonitor } from '@/lib/session-monitor'
 import { SessionTimeoutDialog } from '@/components/ui/session-timeout-dialog';
 import { safeTestModeCheck, TEST_USERS } from '@/lib/test-mode';
 
+interface ClientAccess {
+  client_id: string;
+  client_name: string;
+  can_approve: boolean;
+  can_reject: boolean;
+  can_view_history: boolean;
+}
+
+interface Portal {
+  portal: string;
+  display_name: string;
+  route: string;
+  icon: string;
+}
+
 interface AuthContextType {
   user: User | null;
   session: Session | null;
   userRole: string | null;
+  userRoles: string[];
+  clientAccess: ClientAccess[];
+  availablePortals: Portal[];
   loading: boolean;
   signIn: (email: string, password: string) => Promise<{ error: any }>;
   signUp: (email: string, password: string, fullName: string) => Promise<{ error: any }>;
   signOut: () => Promise<void>;
+  emergencyLogout: () => void;
+  hasClientAccess: (clientId: string) => boolean;
+  getLastVisitedPortal: () => string | null;
+  setLastVisitedPortal: (route: string) => void;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -28,13 +50,17 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   const [user, setUser] = useState<User | null>(null);
   const [session, setSession] = useState<Session | null>(null);
   const [userRole, setUserRole] = useState<string | null>(null);
+  const [userRoles, setUserRoles] = useState<string[]>([]);
+  const [clientAccess, setClientAccess] = useState<ClientAccess[]>([]);
+  const [availablePortals, setAvailablePortals] = useState<Portal[]>([]);
   const [loading, setLoading] = useState(true);
   const [showTimeoutWarning, setShowTimeoutWarning] = useState(false);
   const [timeoutCountdown, setTimeoutCountdown] = useState(0);
   const { toast } = useToast();
 
   useEffect(() => {
-    let isInitialLoad = true;
+    let mounted = true;
+    let initialSessionProcessed = false;
 
     // TEST MODE: Bypass authentication for testing
     if (safeTestModeCheck()) {
@@ -54,22 +80,45 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     // Set up auth state listener
     const { data: { subscription } } = supabase.auth.onAuthStateChange(
       async (event, session) => {
-        // Skip the initial SIGNED_IN event to avoid duplicate calls
-        if (isInitialLoad && event === 'SIGNED_IN') {
+        if (!mounted) return;
+
+        console.log('🔐 Auth state changed:', event, 'Session exists:', !!session);
+
+        // Skip INITIAL_SESSION event - this is fired on mount and getSession() handles it
+        if (event === 'INITIAL_SESSION') {
+          console.log('🔐 Skipping INITIAL_SESSION - handled by getSession()');
           return;
+        }
+
+        // For SIGNED_IN events, skip if this is from getSession (already processed)
+        // but allow actual login events (user just signed in)
+        if (event === 'SIGNED_IN' && initialSessionProcessed && session?.user) {
+          // Check if this is a duplicate of an already-loaded session
+          // by comparing timestamps or checking if we already have user data
+          if (userRole !== null && user?.id === session.user.id) {
+            console.log('🔐 Skipping duplicate SIGNED_IN - user data already loaded');
+            return;
+          }
         }
 
         setSession(session);
         setUser(session?.user ?? null);
 
         if (session?.user) {
-          // Fetch user role immediately without setTimeout
+          console.log('🔐 Fetching user data for:', session.user.email);
+          // Fetch user data immediately without setTimeout
           await fetchUserRole(session.user.id);
+          await fetchClientAccess(session.user.id);
+          await fetchAvailablePortals(session.user.id);
 
           // Start session monitoring for logged-in users
           startSessionMonitoring();
+          console.log('🔐 User data loaded successfully');
         } else {
           setUserRole(null);
+          setUserRoles([]);
+          setClientAccess([]);
+          setAvailablePortals([]);
           // Stop session monitoring when logged out
           stopSessionMonitoring();
         }
@@ -79,31 +128,38 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     // Check for existing session (only runs once on mount)
     // Add timeout to prevent infinite loading
     const sessionTimeout = setTimeout(() => {
+      if (!mounted) return;
       console.warn('Session check timed out, setting loading to false');
       setLoading(false);
-      isInitialLoad = false;
+      initialSessionProcessed = true;
     }, 5000); // 5 second timeout
 
     supabase.auth.getSession()
       .then(async ({ data: { session } }) => {
+        if (!mounted) return;
         clearTimeout(sessionTimeout);
+        initialSessionProcessed = true;
         setSession(session);
         setUser(session?.user ?? null);
         if (session?.user) {
+          console.log('🔐 Existing session found for:', session.user.email);
           await fetchUserRole(session.user.id);
+          await fetchClientAccess(session.user.id);
+          await fetchAvailablePortals(session.user.id);
           startSessionMonitoring();
         }
         setLoading(false);
-        isInitialLoad = false;
       })
       .catch((error) => {
+        if (!mounted) return;
         clearTimeout(sessionTimeout);
         console.error('Error getting session:', error);
         setLoading(false);
-        isInitialLoad = false;
+        initialSessionProcessed = true;
       });
 
     return () => {
+      mounted = false;
       subscription.unsubscribe();
       stopSessionMonitoring();
     };
@@ -153,35 +209,113 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
 
   const fetchUserRole = async (userId: string) => {
     try {
-      // Optimized query: only fetch first matching role, ordered by priority
+      // Fetch all roles for this user
       const { data, error } = await supabase
         .from('user_roles')
         .select('role')
-        .eq('user_id', userId)
-        .order('role', { ascending: true }) // ADMIN < FOREMAN < OFFICE alphabetically
-        .limit(3); // Maximum 3 roles per user
+        .eq('user_id', userId);
 
       if (error) throw error;
 
-      // Handle multiple roles - prioritize ADMIN > OFFICE > FOREMAN
+      // Handle multiple roles - prioritize ADMIN > OFFICE > FOREMAN > CLIENT
       if (data && data.length > 0) {
         const roles = data.map(r => r.role);
+        setUserRoles(roles);
+
+        // Set primary role based on priority
         if (roles.includes('ADMIN')) {
           setUserRole('ADMIN');
         } else if (roles.includes('OFFICE')) {
           setUserRole('OFFICE');
         } else if (roles.includes('FOREMAN')) {
           setUserRole('FOREMAN');
+        } else if (roles.includes('CLIENT')) {
+          setUserRole('CLIENT');
         } else {
           setUserRole(null);
         }
       } else {
         setUserRole(null);
+        setUserRoles([]);
       }
     } catch (error) {
       console.error('Error fetching user role:', error);
       setUserRole(null);
+      setUserRoles([]);
     }
+  };
+
+  const fetchClientAccess = async (userId: string) => {
+    try {
+      console.log('[useAuth] fetchClientAccess called for user:', userId);
+      // Fetch client access for this user
+      const { data, error } = await supabase
+        .from('user_client_access')
+        .select(`
+          client_id,
+          can_approve,
+          can_reject,
+          can_view_history,
+          client:clients(name)
+        `)
+        .eq('user_id', userId);
+
+      if (error) {
+        console.error('[useAuth] Error fetching client access:', error);
+        throw error;
+      }
+
+      console.log('[useAuth] Raw client access data:', data);
+
+      if (data) {
+        const access = data.map((item: any) => ({
+          client_id: item.client_id,
+          client_name: item.client?.name || 'Onbekend',
+          can_approve: item.can_approve,
+          can_reject: item.can_reject,
+          can_view_history: item.can_view_history,
+        }));
+        console.log('[useAuth] Processed client access:', access);
+        setClientAccess(access);
+      } else {
+        console.log('[useAuth] No client access data found');
+        setClientAccess([]);
+      }
+    } catch (error) {
+      console.error('Error fetching client access:', error);
+      setClientAccess([]);
+    }
+  };
+
+  const fetchAvailablePortals = async (userId: string) => {
+    try {
+      // Call the database function to get available portals
+      const { data, error } = await supabase
+        .rpc('get_user_portals', { p_user_id: userId });
+
+      if (error) throw error;
+
+      if (data) {
+        setAvailablePortals(data);
+      } else {
+        setAvailablePortals([]);
+      }
+    } catch (error) {
+      console.error('Error fetching available portals:', error);
+      setAvailablePortals([]);
+    }
+  };
+
+  const hasClientAccess = (clientId: string): boolean => {
+    return clientAccess.some(access => access.client_id === clientId);
+  };
+
+  const getLastVisitedPortal = (): string | null => {
+    return localStorage.getItem('lastVisitedPortal');
+  };
+
+  const setLastVisitedPortal = (route: string) => {
+    localStorage.setItem('lastVisitedPortal', route);
   };
 
   const signIn = async (email: string, password: string) => {
@@ -203,12 +337,36 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         return { error: lockoutError };
       }
 
-      const { error } = await supabase.auth.signInWithPassword({
-        email,
-        password,
+      console.log('🔐 Attempting sign in with direct API (faster)...');
+      const startTime = Date.now();
+
+      // Use direct API call instead of Supabase client to avoid timeout issues
+      const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL;
+      const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY;
+
+      if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
+        throw new Error('Missing Supabase environment variables');
+      }
+
+      const response = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
+        method: 'POST',
+        headers: {
+          'apikey': SUPABASE_ANON_KEY,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          email,
+          password,
+        }),
       });
 
-      if (error) {
+      const duration = Date.now() - startTime;
+      console.log(`🔐 Direct API sign in completed in ${duration}ms`);
+
+      if (!response.ok) {
+        const errorData = await response.json();
+        console.error('🔐 Direct API sign in error:', errorData, `(after ${duration}ms)`);
+        
         // Record failed attempt and check if lockout should be triggered
         const rateLimitResult = recordFailedAttempt();
 
@@ -227,23 +385,46 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
 
           toast({
             title: 'Login mislukt',
-            description: error.message + (attemptsMessage ? ` ${attemptsMessage}` : ''),
+            description: errorData.error_description || errorData.message || 'Onbekende fout' + (attemptsMessage ? ` ${attemptsMessage}` : ''),
             variant: 'destructive',
           });
         }
-      } else {
-        // Successful login - reset rate limit
-        recordSuccessfulLogin();
+
+        return { error: errorData };
       }
 
-      return { error };
+      const authData = await response.json();
+      
+      // Store the session data in localStorage for Supabase client to pick up
+      localStorage.setItem('sb-' + SUPABASE_URL.split('//')[1].split('.')[0] + '-auth-token', JSON.stringify({
+        access_token: authData.access_token,
+        refresh_token: authData.refresh_token,
+        expires_at: authData.expires_at,
+        expires_in: authData.expires_in,
+        token_type: authData.token_type,
+        user: authData.user
+      }));
+
+      // Trigger auth state change manually since we bypassed the client
+      window.dispatchEvent(new CustomEvent('supabase:auth:change', {
+        detail: { event: 'SIGNED_IN', session: { user: authData.user, access_token: authData.access_token } }
+      }));
+
+      console.log('🔐 Direct API sign in successful:', authData.user.email);
+      
+      // Successful login - reset rate limit
+      recordSuccessfulLogin();
+
+      return { error: null };
     } catch (error: any) {
+      console.error('🔐 Sign in error:', error);
+      
       // Record failed attempt for network/unexpected errors
       recordFailedAttempt();
 
       toast({
         title: 'Login mislukt',
-        description: error.message,
+        description: error.message || 'Netwerkfout opgetreden',
         variant: 'destructive',
       });
       return { error };
@@ -272,22 +453,58 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
           variant: 'destructive',
         });
       } else if (data.user) {
-        // Fallback: Create default role if trigger doesn't work
+        // Create profile and role (client-side approach since trigger can't be enabled)
         try {
-          await supabase
+          console.log('Creating profile for user:', data.user.id);
+
+          // Upsert profile (prevents duplicate key errors)
+          const { error: profileError } = await supabase
+            .from('profiles')
+            .upsert({
+              id: data.user.id,
+              email: data.user.email,
+              full_name: fullName,
+            }, {
+              onConflict: 'id'
+            });
+
+          if (profileError) {
+            console.error('Error creating profile:', profileError);
+            throw new Error(`Database error: ${profileError.message}`);
+          }
+
+          console.log('Creating user role for user:', data.user.id);
+
+          // Upsert default FOREMAN role (prevents duplicate key errors)
+          const { error: roleError } = await supabase
             .from('user_roles')
-            .insert({
+            .upsert({
               user_id: data.user.id,
               role: 'FOREMAN'
+            }, {
+              onConflict: 'user_id,role'
             });
-        } catch (roleError) {
-          // Role assignment handled by trigger or already exists
-        }
 
-        toast({
-          title: 'Account aangemaakt',
-          description: 'Je kunt nu inloggen met je gegevens.',
-        });
+          if (roleError) {
+            console.error('Error creating user role:', roleError);
+            throw new Error(`Database error: ${roleError.message}`);
+          }
+
+          console.log('Profile and role created successfully');
+
+          toast({
+            title: 'Account aangemaakt',
+            description: 'Je kunt nu inloggen met je gegevens.',
+          });
+        } catch (setupError: any) {
+          console.error('Error setting up user profile:', setupError);
+          toast({
+            title: 'Registratie mislukt',
+            description: setupError.message || 'Er is een fout opgetreden bij het aanmaken van je profiel',
+            variant: 'destructive',
+          });
+          return { error: setupError };
+        }
       }
 
       return { error };
@@ -303,30 +520,90 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
 
   const signOut = async () => {
     try {
-      // Stop session monitoring
-      stopSessionMonitoring();
+      console.log('🔓 Starting sign out process...');
+      console.log('🔓 Current user:', user?.email);
+      console.log('🔓 Current session:', !!session);
 
-      // Clear all client-side data
-      await supabase.auth.signOut();
+      // Stop session monitoring first
+      stopSessionMonitoring();
+      console.log('🔓 Session monitoring stopped');
+
+      // Try Supabase logout if available
+      if (supabase) {
+        try {
+          console.log('🔓 Calling supabase.auth.signOut()...');
+          const { error } = await supabase.auth.signOut();
+          if (error) {
+            console.error('🔓 Supabase signOut error:', error);
+            // Don't throw - continue with local cleanup
+          } else {
+            console.log('🔓 Supabase auth cleared');
+          }
+        } catch (supabaseError) {
+          console.error('🔓 Supabase signOut failed:', supabaseError);
+          // Continue with local cleanup
+        }
+      } else {
+        console.warn('🔓 Supabase client not available - doing local cleanup only');
+      }
+
+      // Always do local cleanup
       localStorage.clear(); // Clear all localStorage data
+      console.log('🔓 localStorage cleared');
+
       setUser(null);
       setSession(null);
       setUserRole(null);
+      setUserRoles([]);
+      setClientAccess([]);
+      setAvailablePortals([]);
+      console.log('🔓 State cleared');
 
       toast({
         title: 'Uitgelogd',
         description: 'Je bent succesvol uitgelogd.',
       });
 
-      // Redirect to the main landing page after logout
-      window.location.href = '/';
+      console.log('🔓 Redirecting to home page...');
+      // Force reload to clear all state
+      setTimeout(() => {
+        window.location.href = '/auth';
+      }, 300);
     } catch (error: any) {
+      console.error('🔓 Sign out error:', error);
+      
+      // Force logout even if there's an error
+      localStorage.clear();
+      setUser(null);
+      setSession(null);
+      setUserRole(null);
+      setUserRoles([]);
+      setClientAccess([]);
+      setAvailablePortals([]);
+      
       toast({
-        title: 'Fout bij uitloggen',
-        description: error.message,
-        variant: 'destructive',
+        title: 'Uitgelogd',
+        description: 'Je bent uitgelogd (met fout).',
       });
+
+      setTimeout(() => {
+        window.location.href = '/auth';
+      }, 500);
     }
+  };
+
+  // Emergency logout function that works without Supabase
+  const emergencyLogout = () => {
+    console.log('🚨 Emergency logout triggered');
+    localStorage.clear();
+    setUser(null);
+    setSession(null);
+    setUserRole(null);
+    setUserRoles([]);
+    setClientAccess([]);
+    setAvailablePortals([]);
+    stopSessionMonitoring();
+    window.location.href = '/auth';
   };
 
   return (
@@ -335,10 +612,17 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         user,
         session,
         userRole,
+        userRoles,
+        clientAccess,
+        availablePortals,
         loading,
         signIn,
         signUp,
         signOut,
+        emergencyLogout,
+        hasClientAccess,
+        getLastVisitedPortal,
+        setLastVisitedPortal,
       }}
     >
       {children}

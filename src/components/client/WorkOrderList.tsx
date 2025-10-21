@@ -10,7 +10,7 @@ import { LoadingState } from '@/components/ui/loading-state';
 import { EmptyState } from '@/components/ui/empty-state';
 import { ErrorState } from '@/components/ui/error-state';
 import { supabase } from '@/integrations/supabase/client';
-import { useClientPortalAuth } from '@/hooks/useClientPortalAuth';
+import { useAuth } from '@/hooks/useAuth';
 import {
   Tabs,
   TabsList,
@@ -21,7 +21,7 @@ import {
 interface WorkOrder {
   id: string;
   work_order_number: string;
-  status: 'DRAFT' | 'SENT' | 'APPROVED' | 'REJECTED' | 'EXPIRED';
+  status: 'DRAFT' | 'SENT' | 'APPROVED' | 'REJECTED' | 'EXPIRED' | 'INVOICED';
   weekly_statement_id: string;
   client_id: string;
   total_costs: number;
@@ -34,6 +34,9 @@ interface WorkOrder {
   rejected_at: string | null;
   rejection_reason: string | null;
   signature_url: string | null;
+  invoice_sent_at?: string | null;
+  invoice_sent_to_email?: string | null;
+  invoice_number?: string | null;
   created_at: string;
   weekly_statement: {
     week_number: number;
@@ -48,16 +51,21 @@ interface WorkOrder {
 
 interface WorkOrderListProps {
   onSelectWorkOrder?: (workOrderId: string) => void;
-  initialFilter?: 'SENT' | 'APPROVED' | 'REJECTED' | 'ALL';
+  initialFilter?: 'SENT' | 'APPROVED' | 'REJECTED' | 'INVOICED' | 'ALL';
 }
 
 const WorkOrderList = ({ onSelectWorkOrder, initialFilter = 'SENT' }: WorkOrderListProps) => {
   const { toast } = useToast();
-  const { clientAccess, hasAccessToClient } = useClientPortalAuth();
+  const { clientAccess, hasAccessToClient } = useAuth();
   const [workOrders, setWorkOrders] = useState<WorkOrder[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [statusFilter, setStatusFilter] = useState<'SENT' | 'APPROVED' | 'REJECTED' | 'ALL'>(initialFilter);
+  const [statusFilter, setStatusFilter] = useState<'SENT' | 'APPROVED' | 'REJECTED' | 'INVOICED' | 'ALL'>(initialFilter);
+
+  // Keep internal filter in sync with parent-provided initialFilter
+  useEffect(() => {
+    setStatusFilter(initialFilter);
+  }, [initialFilter]);
 
   useEffect(() => {
     fetchWorkOrders();
@@ -82,11 +90,14 @@ const WorkOrderList = ({ onSelectWorkOrder, initialFilter = 'SENT' }: WorkOrderL
 
     try {
       console.log('[WorkOrderList] Step 1: Get accessible client IDs');
+      console.log('[WorkOrderList] clientAccess data:', clientAccess);
       // Get client IDs that this user has access to
       const accessibleClientIds = clientAccess.map(access => access.client_id);
+      console.log('[WorkOrderList] accessibleClientIds:', accessibleClientIds);
 
       if (accessibleClientIds.length === 0) {
         console.log('[WorkOrderList] No accessible clients found');
+        console.log('[WorkOrderList] This might be why the button shows no results');
         clearTimeout(timeoutId);
         setWorkOrders([]);
         setLoading(false);
@@ -133,6 +144,8 @@ const WorkOrderList = ({ onSelectWorkOrder, initialFilter = 'SENT' }: WorkOrderL
         query = query.eq('status', 'APPROVED');
       } else if (statusFilter === 'REJECTED') {
         query = query.in('status', ['REJECTED', 'EXPIRED']);
+      } else if (statusFilter === 'INVOICED') {
+        query = query.eq('status', 'INVOICED');
       }
       // For 'ALL', show all statuses except DRAFT (DRAFT is internal only)
       else {
@@ -159,6 +172,17 @@ const WorkOrderList = ({ onSelectWorkOrder, initialFilter = 'SENT' }: WorkOrderL
       }
 
       console.log(`[WorkOrderList] Step 5: Query successful, processing ${data?.length || 0} work orders`);
+
+      // Debug: Log raw data to see what we're getting
+      if (statusFilter === 'APPROVED' && data && data.length === 0) {
+        console.warn('[WorkOrderList] No APPROVED work orders found. Checking all statuses for debugging...');
+        const debugQuery = await supabase
+          .from('work_orders')
+          .select('id, work_order_number, status, client_id')
+          .in('client_id', accessibleClientIds);
+        console.log('[WorkOrderList] All work orders for accessible clients:', debugQuery.data);
+      }
+
       // Transform the nested data structure
       const transformedData = data?.map(wo => ({
         ...wo,
@@ -227,6 +251,8 @@ const WorkOrderList = ({ onSelectWorkOrder, initialFilter = 'SENT' }: WorkOrderL
         return <Badge className="bg-blue-500 text-white hover:bg-blue-600">Te Beoordelen</Badge>;
       case 'APPROVED':
         return <Badge className="bg-green-600 text-white hover:bg-green-700">Goedgekeurd</Badge>;
+      case 'INVOICED':
+        return <Badge className="bg-purple-600 text-white hover:bg-purple-700">Verzonden</Badge>;
       case 'REJECTED':
         return <Badge className="bg-red-500 text-white hover:bg-red-600">Afgewezen</Badge>;
       case 'EXPIRED':
@@ -282,6 +308,10 @@ const WorkOrderList = ({ onSelectWorkOrder, initialFilter = 'SENT' }: WorkOrderL
         title: 'Geen goedgekeurde opdrachtbonnen',
         description: 'U heeft nog geen opdrachtbonnen goedgekeurd.',
       },
+      INVOICED: {
+        title: 'Geen verzonden facturen',
+        description: 'Er zijn nog geen facturen verzonden voor uw goedgekeurde opdrachtbonnen.',
+      },
       REJECTED: {
         title: 'Geen afgewezen opdrachtbonnen',
         description: 'U heeft geen opdrachtbonnen afgewezen.',
@@ -316,6 +346,7 @@ const WorkOrderList = ({ onSelectWorkOrder, initialFilter = 'SENT' }: WorkOrderL
           <TabsList>
             <TabsTrigger value="SENT">Te Beoordelen</TabsTrigger>
             <TabsTrigger value="APPROVED">Goedgekeurd</TabsTrigger>
+            <TabsTrigger value="INVOICED">Verzonden</TabsTrigger>
             <TabsTrigger value="REJECTED">Afgewezen</TabsTrigger>
             <TabsTrigger value="ALL">Alle</TabsTrigger>
           </TabsList>

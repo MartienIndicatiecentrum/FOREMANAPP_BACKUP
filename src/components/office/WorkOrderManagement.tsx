@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Calendar, FileText, Euro, RefreshCw, Building2, Eye, Send, CheckCircle, XCircle, Clock, User } from 'lucide-react';
+import { Calendar, FileText, Euro, RefreshCw, Building2, Eye, Send, CheckCircle, XCircle, Clock, User, ExternalLink } from 'lucide-react';
 import { format } from 'date-fns';
 import { nl } from 'date-fns/locale';
 import { useToast } from '@/hooks/use-toast';
@@ -13,6 +13,7 @@ import { ErrorState } from '@/components/ui/error-state';
 import { supabase } from '@/integrations/supabase/client';
 import WorkOrderDetailDialog from '@/components/office/WorkOrderDetailDialog';
 import { checkAutoNavigate } from '@/lib/workflow-navigator';
+import { formatCurrency } from '@/lib/formatters';
 import {
   Tabs,
   TabsList,
@@ -23,31 +24,24 @@ import {
 interface WorkOrder {
   id: string;
   work_order_number: string;
-  status: 'DRAFT' | 'SENT' | 'APPROVED' | 'REJECTED' | 'EXPIRED';
+  status: 'DRAFT' | 'SENT' | 'APPROVED' | 'REJECTED' | 'EXPIRED' | 'INVOICED';
   weekly_statement_id: string;
   project_id: string;
   client_id: string;
-  total_costs: number;
-  btw_percentage: number;
-  btw_amount: number;
-  total_including_btw: number;
+  total_amount: number;
   sent_at: string | null;
-  expiry_date: string | null;
   approved_at: string | null;
   rejected_at: string | null;
-  rejection_reason: string | null;
   created_at: string;
-  weekly_statement: {
+  weekly_statements: {
     week_number: number;
     year: number;
-    week_start: string;
-    week_end: string;
   };
-  project: {
+  projects: {
     name: string;
-  };
-  client: {
-    name: string;
+    clients: {
+      name: string;
+    };
   };
 }
 
@@ -57,7 +51,7 @@ const WorkOrderManagement = () => {
   const [workOrders, setWorkOrders] = useState<WorkOrder[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [statusFilter, setStatusFilter] = useState<'DRAFT' | 'SENT' | 'APPROVED' | 'REJECTED' | 'ALL'>('DRAFT');
+  const [statusFilter, setStatusFilter] = useState<'DRAFT' | 'SENT' | 'APPROVED' | 'REJECTED' | 'INVOICED' | 'ALL'>('DRAFT');
   const [selectedWorkOrderId, setSelectedWorkOrderId] = useState<string | null>(null);
   const [detailDialogOpen, setDetailDialogOpen] = useState(false);
 
@@ -96,21 +90,14 @@ const WorkOrderManagement = () => {
           weekly_statement_id,
           project_id,
           client_id,
-          total_costs,
-          btw_percentage,
-          btw_amount,
-          total_including_btw,
+          total_amount,
           sent_at,
-          expiry_date,
           approved_at,
           rejected_at,
-          rejection_reason,
           created_at,
           weekly_statements!inner(
             week_number,
-            year,
-            week_start,
-            week_end
+            year
           ),
           projects(
             name,
@@ -144,30 +131,9 @@ const WorkOrderManagement = () => {
 
       console.log('Query completed successfully:', { count: data?.length || 0 });
 
-      // Transform the nested data structure
-      const transformedData = data?.map(wo => {
-        const projects = (wo as any).projects;
-        const clients = projects?.clients;
-
-        return {
-          ...wo,
-          weekly_statement: {
-            week_number: (wo.weekly_statements as any)?.week_number,
-            year: (wo.weekly_statements as any)?.year,
-            week_start: (wo.weekly_statements as any)?.week_start,
-            week_end: (wo.weekly_statements as any)?.week_end,
-          },
-          project: {
-            name: projects?.name || 'Onbekend',
-          },
-          client: {
-            name: clients?.name || 'Onbekend',
-          },
-        };
-      }) || [];
-
-      console.log('Setting work orders state:', { count: transformedData.length });
-      setWorkOrders(transformedData);
+      // Data is already in the correct structure from the query
+      console.log('Setting work orders state:', { count: data?.length || 0 });
+      setWorkOrders(data || []);
     } catch (err: any) {
       clearTimeout(queryTimeout);
 
@@ -195,17 +161,13 @@ const WorkOrderManagement = () => {
 
   const sendWorkOrder = async (workOrderId: string) => {
     try {
-      // Calculate expiry date (7 days from now)
       const now = new Date();
-      const expiryDate = new Date(now);
-      expiryDate.setDate(expiryDate.getDate() + 7);
 
       const { error: updateError } = await supabase
         .from('work_orders')
         .update({
           status: 'SENT',
           sent_at: now.toISOString(),
-          expiry_date: expiryDate.toISOString(),
         })
         .eq('id', workOrderId);
 
@@ -215,7 +177,7 @@ const WorkOrderManagement = () => {
 
       toast({
         title: 'Opdrachtbon verzonden',
-        description: 'De opdrachtbon is succesvol verzonden naar de klant en vervalt over 7 dagen.',
+        description: 'De opdrachtbon is succesvol verzonden naar de klant.',
       });
 
       await fetchWorkOrders();
@@ -232,22 +194,7 @@ const WorkOrderManagement = () => {
     }
   };
 
-  const formatCurrency = (amount: number | null | undefined): string => {
-    if (amount === null || amount === undefined) return '€ 0,00';
-    return new Intl.NumberFormat('nl-NL', {
-      style: 'currency',
-      currency: 'EUR',
-    }).format(amount);
-  };
-
   const getStatusBadge = (workOrder: WorkOrder) => {
-    // Check if expired
-    if (workOrder.status === 'SENT' && workOrder.expiry_date) {
-      const expiryDate = new Date(workOrder.expiry_date);
-      if (expiryDate < new Date()) {
-        return <Badge className="bg-gray-500 text-white hover:bg-gray-600">Verlopen</Badge>;
-      }
-    }
 
     switch (workOrder.status) {
       case 'DRAFT':
@@ -256,6 +203,8 @@ const WorkOrderManagement = () => {
         return <Badge className="bg-blue-500 text-white hover:bg-blue-600">Verzonden</Badge>;
       case 'APPROVED':
         return <Badge className="bg-green-600 text-white hover:bg-green-700">Goedgekeurd</Badge>;
+      case 'INVOICED':
+        return <Badge className="bg-purple-600 text-white hover:bg-purple-700">Factuur Verzonden</Badge>;
       case 'REJECTED':
         return <Badge className="bg-red-500 text-white hover:bg-red-600">Afgewezen</Badge>;
       case 'EXPIRED':
@@ -265,12 +214,39 @@ const WorkOrderManagement = () => {
     }
   };
 
-  const getDaysUntilExpiry = (expiryDate: string | null): number | null => {
-    if (!expiryDate) return null;
-    const expiry = new Date(expiryDate);
-    const now = new Date();
-    const diff = expiry.getTime() - now.getTime();
-    return Math.ceil(diff / (1000 * 60 * 60 * 24));
+
+  const handleLoginToClientPortal = async () => {
+    try {
+      // Sign out current user first
+      await supabase.auth.signOut();
+
+      // Sign in as client portal user
+      const { data, error } = await supabase.auth.signInWithPassword({
+        email: 'klantportaal@test.nl',
+        password: 'klantportaal',
+      });
+
+      if (error) {
+        throw error;
+      }
+
+      toast({
+        title: 'Ingelogd als klant',
+        description: 'Je wordt doorgestuurd naar het klantportaal...',
+      });
+
+      // Navigate to client portal after short delay
+      setTimeout(() => {
+        navigate('/portal');
+      }, 500);
+    } catch (err: any) {
+      console.error('Error logging into client portal:', err);
+      toast({
+        title: 'Fout bij inloggen',
+        description: err.message || 'Kon niet inloggen op klantportaal',
+        variant: 'destructive',
+      });
+    }
   };
 
   // Loading state
@@ -331,13 +307,25 @@ const WorkOrderManagement = () => {
             <TabsTrigger value="DRAFT">Concept</TabsTrigger>
             <TabsTrigger value="SENT">Verzonden</TabsTrigger>
             <TabsTrigger value="APPROVED">Goedgekeurd</TabsTrigger>
+            <TabsTrigger value="INVOICED">Factuur Verzonden</TabsTrigger>
             <TabsTrigger value="REJECTED">Afgewezen</TabsTrigger>
             <TabsTrigger value="ALL">Alle</TabsTrigger>
           </TabsList>
-          <Button variant="outline" size="sm" onClick={fetchWorkOrders}>
-            <RefreshCw className="h-4 w-4 mr-2" />
-            Vernieuwen
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button
+              variant="default"
+              size="sm"
+              onClick={handleLoginToClientPortal}
+              className="bg-primary hover:bg-primary/90"
+            >
+              <ExternalLink className="h-4 w-4 mr-2" />
+              Open Klantportaal
+            </Button>
+            <Button variant="outline" size="sm" onClick={fetchWorkOrders}>
+              <RefreshCw className="h-4 w-4 mr-2" />
+              Vernieuwen
+            </Button>
+          </div>
         </div>
 
         <TabsContent value={statusFilter} className="mt-0">
@@ -362,15 +350,10 @@ const WorkOrderManagement = () => {
               </div>
 
               {/* Work order cards */}
-              {workOrders.map((workOrder) => {
-            const daysUntilExpiry = getDaysUntilExpiry(workOrder.expiry_date);
-            const isExpiringSoon = daysUntilExpiry !== null && daysUntilExpiry <= 3 && daysUntilExpiry > 0;
-            const isExpired = daysUntilExpiry !== null && daysUntilExpiry <= 0;
-
-            return (
+              {workOrders.map((workOrder) => (
               <Card
                 key={workOrder.id}
-                className={`hover:shadow-medium transition-shadow ${isExpiringSoon ? 'border-orange-300' : ''} ${isExpired ? 'border-red-300 opacity-75' : ''}`}
+                className="hover:shadow-medium transition-shadow"
               >
                 <CardContent className="p-4">
                   {/* Header */}
@@ -380,38 +363,20 @@ const WorkOrderManagement = () => {
                         <FileText className="h-4 w-4 text-primary" aria-hidden="true" />
                         <span className="font-semibold">{workOrder.work_order_number}</span>
                         <span className="text-sm text-muted-foreground">
-                          • Week {workOrder.weekly_statement.week_number} - {workOrder.weekly_statement.year}
+                          • Week {workOrder.weekly_statements.week_number} - {workOrder.weekly_statements.year}
                         </span>
                       </div>
                       <div className="flex items-center gap-2 text-sm text-muted-foreground mb-1">
                         <User className="h-3 w-3" aria-hidden="true" />
-                        <span>{workOrder.client.name}</span>
+                        <span>{workOrder.projects?.clients?.name || 'Onbekend'}</span>
                       </div>
                       <div className="flex items-center gap-2 text-sm text-muted-foreground mb-1">
                         <Building2 className="h-3 w-3" aria-hidden="true" />
-                        <span>{workOrder.project.name}</span>
-                      </div>
-                      <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                        <Calendar className="h-3 w-3" aria-hidden="true" />
-                        <span>
-                          {format(new Date(workOrder.weekly_statement.week_start), 'd MMM', { locale: nl })} -{' '}
-                          {format(new Date(workOrder.weekly_statement.week_end), 'd MMM yyyy', { locale: nl })}
-                        </span>
+                        <span>{workOrder.projects?.name || 'Onbekend'}</span>
                       </div>
                     </div>
                     <div className="flex flex-col items-end gap-2">
                       {getStatusBadge(workOrder)}
-                      {workOrder.status === 'SENT' && daysUntilExpiry !== null && (
-                        <div className={`flex items-center gap-1 text-xs ${isExpiringSoon ? 'text-orange-600 font-medium' : 'text-muted-foreground'}`}>
-                          <Clock className="h-3 w-3" aria-hidden="true" />
-                          <span>
-                            {daysUntilExpiry > 0
-                              ? `${daysUntilExpiry} dag${daysUntilExpiry !== 1 ? 'en' : ''} over`
-                              : 'Vandaag verlopen'
-                            }
-                          </span>
-                        </div>
-                      )}
                     </div>
                   </div>
 
@@ -420,10 +385,10 @@ const WorkOrderManagement = () => {
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-2 font-semibold">
                         <Euro className="h-4 w-4 text-primary" aria-hidden="true" />
-                        <span>Totaal incl. BTW</span>
+                        <span>Totaal bedrag</span>
                       </div>
                       <div className="text-lg font-bold text-primary">
-                        {formatCurrency(workOrder.total_including_btw)}
+                        {formatCurrency(workOrder.total_amount)}
                       </div>
                     </div>
                   </div>
@@ -440,13 +405,14 @@ const WorkOrderManagement = () => {
                     </div>
                   )}
 
-                  {workOrder.status === 'REJECTED' && workOrder.rejection_reason && (
+                  {workOrder.status === 'REJECTED' && workOrder.rejected_at && (
                     <div className="mt-3 pt-3 border-t">
-                      <div className="flex items-center gap-2 text-sm text-red-600 mb-1">
+                      <div className="flex items-center gap-2 text-sm text-red-600">
                         <XCircle className="h-4 w-4" aria-hidden="true" />
-                        <span className="font-semibold">Afgewezen</span>
+                        <span>
+                          Afgewezen op {format(new Date(workOrder.rejected_at), 'd MMM yyyy HH:mm', { locale: nl })}
+                        </span>
                       </div>
-                      <p className="text-sm text-muted-foreground">{workOrder.rejection_reason}</p>
                     </div>
                   )}
 
@@ -476,8 +442,7 @@ const WorkOrderManagement = () => {
                   </div>
                 </CardContent>
               </Card>
-            );
-          })}
+          ))}
             </>
           )}
         </TabsContent>

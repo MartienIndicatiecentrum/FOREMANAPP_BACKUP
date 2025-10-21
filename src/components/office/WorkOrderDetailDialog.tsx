@@ -37,37 +37,30 @@ interface WorkOrderDetailDialogProps {
 interface WorkOrderData {
   id: string;
   work_order_number: string;
-  status: 'DRAFT' | 'SENT' | 'APPROVED' | 'REJECTED' | 'EXPIRED';
+  status: 'DRAFT' | 'SENT' | 'APPROVED' | 'REJECTED' | 'EXPIRED' | 'INVOICED';
   weekly_statement_id: string;
   project_id: string;
   client_id: string;
-  total_costs: number;
-  btw_percentage: number;
-  btw_amount: number;
-  total_including_btw: number;
+  total_amount: number;
   sent_at: string | null;
-  expiry_date: string | null;
   approved_at: string | null;
   rejected_at: string | null;
-  rejection_reason: string | null;
   signature_url: string | null;
   created_at: string;
-  weekly_statement: {
+  weekly_statements: {
     week_number: number;
     year: number;
-    week_start: string;
-    week_end: string;
     total_hours: number;
-    total_staff_costs: number;
-    total_machine_costs: number;
-    total_overtime_costs: number;
-    project: {
+    total_cost: number;
+    projects: {
       name: string;
     };
   };
-  client: {
-    name: string;
-    email: string;
+  projects: {
+    clients: {
+      name: string;
+      email: string;
+    };
   };
 }
 
@@ -99,28 +92,29 @@ const WorkOrderDetailDialog = ({ workOrderId, open, onOpenChange, onStatusChange
           weekly_statement_id,
           project_id,
           client_id,
-          total_costs,
-          btw_percentage,
-          btw_amount,
-          total_including_btw,
+          total_amount,
           sent_at,
-          expiry_date,
           approved_at,
           rejected_at,
-          rejection_reason,
           signature_url,
           created_at,
           weekly_statements!inner(
             week_number,
             year,
-            week_start,
-            week_end,
             total_hours,
-            total_staff_costs,
-            total_machine_costs,
-            total_overtime_costs,
+            total_cost,
             projects!inner(
-              name
+              name,
+              clients!inner(
+                name,
+                email
+              )
+            )
+          ),
+          projects!inner(
+            clients!inner(
+              name,
+              email
             )
           )
         `)
@@ -129,43 +123,8 @@ const WorkOrderDetailDialog = ({ workOrderId, open, onOpenChange, onStatusChange
 
       if (woError) throw woError;
 
-      // Then get client info separately from public.clients
-      const { data: clientData, error: clientError } = await supabase
-        .from('clients')
-        .select('name, email')
-        .eq('id', woData.client_id)
-        .single();
-
-      if (clientError) throw clientError;
-
-      const data = { ...woData, clients: clientData };
-      const error = null;
-
-      if (error) throw error;
-
-      // Transform the nested data
-      const transformedData: WorkOrderData = {
-        ...data,
-        weekly_statement: {
-          week_number: (data.weekly_statements as any)?.week_number,
-          year: (data.weekly_statements as any)?.year,
-          week_start: (data.weekly_statements as any)?.week_start,
-          week_end: (data.weekly_statements as any)?.week_end,
-          total_hours: (data.weekly_statements as any)?.total_hours,
-          total_staff_costs: (data.weekly_statements as any)?.total_staff_costs,
-          total_machine_costs: (data.weekly_statements as any)?.total_machine_costs,
-          total_overtime_costs: (data.weekly_statements as any)?.total_overtime_costs,
-          project: {
-            name: (data.weekly_statements as any)?.projects?.name || 'Onbekend',
-          },
-        },
-        client: {
-          name: (data.clients as any)?.name || 'Onbekend',
-          email: (data.clients as any)?.email || '',
-        },
-      };
-
-      setWorkOrder(transformedData);
+      // Data is already in the correct structure from the query
+      setWorkOrder(woData);
     } catch (err: any) {
       console.error('Error fetching work order:', err);
       toast({
@@ -188,7 +147,6 @@ const WorkOrderDetailDialog = ({ workOrderId, open, onOpenChange, onStatusChange
         .update({
           status: 'SENT',
           sent_at: new Date().toISOString(),
-          expiry_date: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString().split('T')[0], // 14 days from now
         })
         .eq('id', workOrder.id);
 
@@ -196,7 +154,7 @@ const WorkOrderDetailDialog = ({ workOrderId, open, onOpenChange, onStatusChange
 
       toast({
         title: 'Opdrachtbon verzonden',
-        description: `${workOrder.work_order_number} is succesvol verzonden naar ${workOrder.client.name}.`,
+        description: `${workOrder.work_order_number} is succesvol verzonden naar ${workOrder.projects.clients.name}.`,
       });
 
       onStatusChange?.();
@@ -280,14 +238,6 @@ const WorkOrderDetailDialog = ({ workOrderId, open, onOpenChange, onStatusChange
   const getStatusBadge = () => {
     if (!workOrder) return null;
 
-    // Check if expired
-    if (workOrder.status === 'SENT' && workOrder.expiry_date) {
-      const expiryDate = new Date(workOrder.expiry_date);
-      if (expiryDate < new Date()) {
-        return <Badge className="bg-gray-500 text-white hover:bg-gray-600">Verlopen</Badge>;
-      }
-    }
-
     switch (workOrder.status) {
       case 'DRAFT':
         return <Badge className="bg-orange-500 text-white hover:bg-orange-600">Concept</Badge>;
@@ -304,7 +254,6 @@ const WorkOrderDetailDialog = ({ workOrderId, open, onOpenChange, onStatusChange
     }
   };
 
-  const isExpired = workOrder?.expiry_date && new Date(workOrder.expiry_date) < new Date();
 
   if (loading) {
     return (
@@ -337,26 +286,9 @@ const WorkOrderDetailDialog = ({ workOrderId, open, onOpenChange, onStatusChange
           {/* Status Badge */}
           <div className="flex items-center gap-2">
             {getStatusBadge()}
-            {workOrder.status === 'SENT' && workOrder.expiry_date && (
-              <div className="flex items-center gap-1 text-sm text-muted-foreground">
-                <Clock className="h-3 w-3" />
-                <span>
-                  Verloopt op {format(new Date(workOrder.expiry_date), 'd MMMM yyyy', { locale: nl })}
-                </span>
-              </div>
-            )}
           </div>
 
           {/* Status Alerts */}
-          {isExpired && workOrder.status === 'SENT' && (
-            <Alert variant="destructive">
-              <AlertCircle className="h-4 w-4" />
-              <AlertDescription>
-                Deze opdrachtbon is verlopen. Status moet handmatig worden bijgewerkt.
-              </AlertDescription>
-            </Alert>
-          )}
-
           {workOrder.status === 'APPROVED' && (
             <Alert className="bg-green-50 border-green-200">
               <CheckCircle className="h-4 w-4 text-green-600" />
@@ -366,17 +298,11 @@ const WorkOrderDetailDialog = ({ workOrderId, open, onOpenChange, onStatusChange
             </Alert>
           )}
 
-          {workOrder.status === 'REJECTED' && (
+          {workOrder.status === 'REJECTED' && workOrder.rejected_at && (
             <Alert variant="destructive">
               <XCircle className="h-4 w-4" />
               <AlertDescription>
-                Afgewezen op {workOrder.rejected_at ? format(new Date(workOrder.rejected_at), 'd MMMM yyyy, HH:mm', { locale: nl }) : 'onbekend'}
-                {workOrder.rejection_reason && (
-                  <>
-                    <br />
-                    <strong>Reden:</strong> {workOrder.rejection_reason}
-                  </>
-                )}
+                Afgewezen op {format(new Date(workOrder.rejected_at), 'd MMMM yyyy, HH:mm', { locale: nl })}
               </AlertDescription>
             </Alert>
           )}
@@ -387,10 +313,10 @@ const WorkOrderDetailDialog = ({ workOrderId, open, onOpenChange, onStatusChange
               <Label className="text-muted-foreground">Klant</Label>
               <div className="flex items-center gap-2 mt-1">
                 <User className="h-4 w-4 text-muted-foreground" />
-                <span className="font-medium">{workOrder.client.name}</span>
+                <span className="font-medium">{workOrder.projects.clients.name}</span>
               </div>
-              {workOrder.client.email && (
-                <p className="text-sm text-muted-foreground ml-6">{workOrder.client.email}</p>
+              {workOrder.projects.clients.email && (
+                <p className="text-sm text-muted-foreground ml-6">{workOrder.projects.clients.email}</p>
               )}
             </div>
 
@@ -398,7 +324,7 @@ const WorkOrderDetailDialog = ({ workOrderId, open, onOpenChange, onStatusChange
               <Label className="text-muted-foreground">Project</Label>
               <div className="flex items-center gap-2 mt-1">
                 <Building2 className="h-4 w-4 text-muted-foreground" />
-                <span className="font-medium">{workOrder.weekly_statement.project.name}</span>
+                <span className="font-medium">{workOrder.weekly_statements.projects.name}</span>
               </div>
             </div>
 
@@ -407,13 +333,9 @@ const WorkOrderDetailDialog = ({ workOrderId, open, onOpenChange, onStatusChange
               <div className="flex items-center gap-2 mt-1">
                 <Calendar className="h-4 w-4 text-muted-foreground" />
                 <span className="font-medium">
-                  Week {workOrder.weekly_statement.week_number} - {workOrder.weekly_statement.year}
+                  Week {workOrder.weekly_statements.week_number} - {workOrder.weekly_statements.year}
                 </span>
               </div>
-              <p className="text-sm text-muted-foreground ml-6">
-                {format(new Date(workOrder.weekly_statement.week_start), 'd MMM', { locale: nl })} -{' '}
-                {format(new Date(workOrder.weekly_statement.week_end), 'd MMM yyyy', { locale: nl })}
-              </p>
             </div>
 
             {workOrder.sent_at && (
@@ -437,36 +359,12 @@ const WorkOrderDetailDialog = ({ workOrderId, open, onOpenChange, onStatusChange
             <div className="space-y-3 bg-muted/30 p-4 rounded-lg">
               <div className="flex justify-between items-center">
                 <span className="text-sm text-muted-foreground">Totaal uren</span>
-                <span className="font-medium">{workOrder.weekly_statement.total_hours.toFixed(2)}u</span>
+                <span className="font-medium">{workOrder.weekly_statements.total_hours.toFixed(2)}u</span>
               </div>
 
               <div className="flex justify-between items-center">
-                <span className="text-sm text-muted-foreground">Personeelskosten</span>
-                <span className="font-medium">{formatCurrency(workOrder.weekly_statement.total_staff_costs)}</span>
-              </div>
-
-              <div className="flex justify-between items-center">
-                <span className="text-sm text-muted-foreground">Materieelkosten</span>
-                <span className="font-medium">{formatCurrency(workOrder.weekly_statement.total_machine_costs)}</span>
-              </div>
-
-              {workOrder.weekly_statement.total_overtime_costs > 0 && (
-                <div className="flex justify-between items-center">
-                  <span className="text-sm text-muted-foreground">Overuren</span>
-                  <span className="font-medium">{formatCurrency(workOrder.weekly_statement.total_overtime_costs)}</span>
-                </div>
-              )}
-
-              <Separator />
-
-              <div className="flex justify-between items-center">
-                <span className="font-medium">Subtotaal</span>
-                <span className="font-semibold">{formatCurrency(workOrder.total_costs)}</span>
-              </div>
-
-              <div className="flex justify-between items-center">
-                <span className="text-sm text-muted-foreground">BTW ({workOrder.btw_percentage}%)</span>
-                <span className="font-medium">{formatCurrency(workOrder.btw_amount)}</span>
+                <span className="text-sm text-muted-foreground">Totale kosten</span>
+                <span className="font-medium">{formatCurrency(workOrder.weekly_statements.total_cost)}</span>
               </div>
 
               <Separator className="bg-primary/20" />
@@ -474,10 +372,10 @@ const WorkOrderDetailDialog = ({ workOrderId, open, onOpenChange, onStatusChange
               <div className="flex justify-between items-center pt-2">
                 <div className="flex items-center gap-2">
                   <Euro className="h-5 w-5 text-primary" />
-                  <span className="text-lg font-bold">Totaal incl. BTW</span>
+                  <span className="text-lg font-bold">Totaal bedrag</span>
                 </div>
                 <span className="text-2xl font-bold text-primary">
-                  {formatCurrency(workOrder.total_including_btw)}
+                  {formatCurrency(workOrder.total_amount)}
                 </span>
               </div>
             </div>

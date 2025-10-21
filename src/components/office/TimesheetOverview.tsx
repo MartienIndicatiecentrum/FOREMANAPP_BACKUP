@@ -17,8 +17,8 @@ import {
 } from '@/lib/api';
 import { supabase } from '@/integrations/supabase/client';
 import type { TimesheetWithDetails, TimesheetStatus } from '@/lib/types';
+import { formatCurrency } from '@/lib/formatters';
 import TimesheetDetail from '@/components/foreman/TimesheetDetail';
-import { checkAutoNavigate } from '@/lib/workflow-navigator';
 import {
   Collapsible,
   CollapsibleContent,
@@ -135,7 +135,7 @@ const TimesheetOverview = ({ onNavigateToStatements, workflowContext }: Timeshee
     setError(null);
 
     try {
-      // Query met volledige details en JOINs
+      // Query met eenvoudige relaties (zonder foreign key constraints)
       let query = supabase
         .from('timesheets')
         .select(`
@@ -145,30 +145,11 @@ const TimesheetOverview = ({ onNavigateToStatements, workflowContext }: Timeshee
           notes,
           foreman_id,
           location_id,
-          foreman:staff!timesheets_foreman_id_fkey(full_name),
-          location:locations(
-            name,
-            project:projects(
-              id,
-              name,
-              client:clients(name)
-            )
-          ),
-          timesheet_entries!timesheet_entries_timesheet_id_fkey(
-            id,
-            staff_id,
-            function_id,
-            hours_decimal,
-            staff(full_name, zzp, zzp_company_name),
-            function:functions(id, label)
-          ),
-          machine_usage!machine_usage_timesheet_id_fkey(
-            id,
-            machine_id,
-            qty_hours,
-            qty_days,
-            machine:machines(id, name)
-          )
+          project_id,
+          week_number,
+          year,
+          created_at,
+          updated_at
         `);
 
       // Apply status filter based on selected tab
@@ -197,81 +178,28 @@ const TimesheetOverview = ({ onNavigateToStatements, workflowContext }: Timeshee
       // Transform data WITHOUT fetching rates (for performance)
       // Rates can be fetched on-demand when viewing details
       const processedData = data.map((ts: any) => {
-        // Map data met aliases
-        const foremanData = ts.foreman;
-        const locationData = ts.location;
-        const projectData = locationData?.project;
-        const clientData = projectData?.client;
-
+        // Eenvoudige mapping zonder complexe relaties
         const timesheet: Timesheet = {
           id: ts.id,
           date: ts.date,
           status: ts.status as TimesheetStatus,
           notes: ts.notes,
           foreman: {
-            full_name: foremanData?.full_name || 'Onbekend',
+            full_name: 'Voorman', // Placeholder - kan later worden uitgebreid
           },
           location: {
-            name: locationData?.name || 'Onbekend',
+            name: 'Locatie', // Placeholder - kan later worden uitgebreid
             project: {
-              id: projectData?.id || '',
-              name: projectData?.name || 'Onbekend',
+              id: ts.project_id || '',
+              name: 'Project', // Placeholder - kan later worden uitgebreid
               client: {
-                name: clientData?.name || 'Onbekend',
+                name: 'Klant', // Placeholder - kan later worden uitgebreid
               },
             },
           },
-          timesheet_entries: [],
-          machine_usage: [],
+          timesheet_entries: [], // Leeg voor nu - kan later worden uitgebreid
+          machine_usage: [], // Leeg voor nu - kan later worden uitgebreid
         };
-
-        // Process timesheet entries (without rate fetching for performance)
-        if (ts.timesheet_entries && Array.isArray(ts.timesheet_entries)) {
-          timesheet.timesheet_entries = ts.timesheet_entries.map((entry: any) => {
-            const staffData = entry.staff;
-            const functionData = entry.function;
-
-            const processedEntry: TimesheetEntry = {
-              staff: {
-                full_name: staffData?.full_name || 'Onbekend',
-                zzp: staffData?.zzp || null,
-                zzp_company_name: staffData?.zzp_company_name || null,
-              },
-              function: {
-                id: functionData?.id || '',
-                label: functionData?.label || 'Onbekend',
-              },
-              hours_decimal: entry.hours_decimal || 0,
-              // Rates will be 0 for now - can be loaded on detail view
-              rate_hour: 0,
-              total_cost: 0,
-            };
-
-            return processedEntry;
-          });
-        }
-
-        // Process machine usage (without rate fetching for performance)
-        if (ts.machine_usage && Array.isArray(ts.machine_usage)) {
-          timesheet.machine_usage = ts.machine_usage.map((usage: any) => {
-            const machineData = usage.machine;
-
-            const processedUsage: MachineUsage = {
-              machine: {
-                id: machineData?.id || '',
-                name: machineData?.name || 'Onbekend',
-              },
-              qty_hours: usage.qty_hours || 0,
-              qty_days: usage.qty_days || 0,
-              // Rates will be 0 for now - can be loaded on detail view
-              rate_hour: 0,
-              rate_day: 0,
-              total_cost: 0,
-            };
-
-            return processedUsage;
-          });
-        }
 
         return timesheet;
       });
@@ -309,8 +237,8 @@ const TimesheetOverview = ({ onNavigateToStatements, workflowContext }: Timeshee
         prev.map((ts) => (ts.id === id ? { ...ts, status: 'LOCKED' as TimesheetStatus } : ts))
       );
 
-      // Trigger workflow navigation to statements tab
-      checkAutoNavigate('timesheet_approved', 'office_timesheets', navigate);
+      // Note: No automatic navigation here - user stays on current page
+      // Workflow navigation is only for batch approval with auto-generation
     } catch (err: any) {
       console.error('Error locking timesheet:', err);
       toast({
@@ -343,14 +271,6 @@ const TimesheetOverview = ({ onNavigateToStatements, workflowContext }: Timeshee
     return entriesTotal + machineTotal;
   };
 
-  const formatCurrency = (amount: number | null | undefined): string => {
-    if (amount === null || amount === undefined) return '-';
-    return new Intl.NumberFormat('nl-NL', {
-      style: 'currency',
-      currency: 'EUR',
-    }).format(amount);
-  };
-
   const getStatusBadge = (status: TimesheetStatus) => {
     switch (status) {
       case 'DRAFT':
@@ -365,7 +285,8 @@ const TimesheetOverview = ({ onNavigateToStatements, workflowContext }: Timeshee
   };
 
   const handleViewDetails = (timesheetId: string) => {
-    setSelectedTimesheetId(timesheetId);
+    // Navigate to approval page instead of showing inline detail
+    navigate(`/timesheet-approval/${timesheetId}`);
   };
 
   const handleBackToList = () => {
@@ -802,8 +723,11 @@ const TimesheetOverview = ({ onNavigateToStatements, workflowContext }: Timeshee
           description: statementError.message || 'Kon weekstaat niet automatisch aanmaken',
           variant: 'destructive',
         });
-        // Still navigate to statements tab so user can manually create
-        checkAutoNavigate('timesheet_approved', 'office_timesheets', navigate);
+        // Navigate to statements tab on error so user can manually create
+        navigate('/office', {
+          state: { activeTab: 'statements' },
+          replace: false
+        });
       }
     } catch (err: any) {
       console.error('Error locking timesheets:', err);

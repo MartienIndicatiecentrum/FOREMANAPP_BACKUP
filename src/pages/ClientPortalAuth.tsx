@@ -21,13 +21,25 @@ const ClientPortalAuth = () => {
     e.preventDefault();
     setIsLoading(true);
 
-    const { error } = await signIn(loginEmail, loginPassword);
+    try {
+      // Get values directly from form inputs as fallback
+      const emailInput = (e.target as HTMLFormElement).querySelector('input[type="email"]') as HTMLInputElement;
+      const passwordInput = (e.target as HTMLFormElement).querySelector('input[type="password"]') as HTMLInputElement;
+      
+      // Normalize user input to avoid invisible/accidental whitespace issues
+      const normalizedEmail = (loginEmail || emailInput?.value || '').trim();
+      const normalizedPassword = (loginPassword || passwordInput?.value || '').trim();
 
-    if (!error) {
-      navigate('/portal');
+      const { error } = await signIn(normalizedEmail, normalizedPassword);
+
+      if (!error) {
+        navigate('/portal');
+      }
+    } catch (error: any) {
+      console.error('Unexpected error during login:', error);
+    } finally {
+      setIsLoading(false);
     }
-
-    setIsLoading(false);
   };
 
   const handlePasswordReset = async (e: React.FormEvent) => {

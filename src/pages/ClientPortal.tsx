@@ -1,29 +1,62 @@
 import { useEffect, useState, useRef } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { useClientPortalAuth } from '@/hooks/useClientPortalAuth';
+import { useNavigate, useLocation } from 'react-router-dom';
+import { useAuth } from '@/hooks/useAuth';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { FileCheck, LogOut, User, Building2, Loader2, CheckCircle } from 'lucide-react';
 import WorkOrderList from '@/components/client/WorkOrderList';
 import WorkOrderDetail from '@/components/client/WorkOrderDetail';
 import { WorkflowNavigatorToggle } from '@/components/workflow/WorkflowNavigatorToggle';
+import { PortalSwitcher } from '@/components/ui/portal-switcher';
 import { isProduction } from '@/lib/test-mode';
 
 const ClientPortal = () => {
-  const { clientUser, loading, signOut } = useClientPortalAuth();
+  const { user, userRoles, loading, signOut } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
   const [selectedWorkOrderId, setSelectedWorkOrderId] = useState<string | null>(null);
   const [detailDialogOpen, setDetailDialogOpen] = useState(false);
   const [refreshTrigger, setRefreshTrigger] = useState(0);
   const [statusFilter, setStatusFilter] = useState<'SENT' | 'APPROVED' | 'REJECTED' | 'ALL'>('SENT');
   const workOrdersRef = useRef<HTMLDivElement>(null);
 
+  // Check if user has CLIENT role
+  const hasClientRole = userRoles.includes('CLIENT');
+
   useEffect(() => {
-    // Redirect to login if not authenticated
-    if (!loading && !clientUser) {
+    // Redirect to login if not authenticated or doesn't have CLIENT role
+    if (!loading && (!user || !hasClientRole)) {
       navigate('/portal/login');
     }
-  }, [clientUser, loading, navigate]);
+  }, [user, hasClientRole, loading, navigate]);
+
+  // Fetch user profile
+  const [profile, setProfile] = useState<any>(null);
+  useEffect(() => {
+    if (user) {
+      // Fetch profile from profiles table
+      import('@/integrations/supabase/client').then(({ supabase }) => {
+        supabase
+          .from('profiles')
+          .select('*')
+          .eq('id', user.id)
+          .single()
+          .then(({ data }) => {
+            if (data) setProfile(data);
+          });
+      });
+    }
+  }, [user]);
+
+  // Auto-open work order detail if coming from office approval flow
+  useEffect(() => {
+    if (user && location.state?.openWorkOrderId && location.state?.autoOpenDetail) {
+      setSelectedWorkOrderId(location.state.openWorkOrderId);
+      setDetailDialogOpen(true);
+      // Clear the state to prevent re-opening on refresh
+      navigate(location.pathname, { replace: true, state: {} });
+    }
+  }, [user, location.state, navigate, location.pathname]);
 
   const handleSelectWorkOrder = (workOrderId: string) => {
     setSelectedWorkOrderId(workOrderId);
@@ -31,16 +64,31 @@ const ClientPortal = () => {
   };
 
   const handleWorkOrderApproved = () => {
+    // Switch to APPROVED tab to show the newly approved work order
+    setStatusFilter('APPROVED');
     // Refresh the work order list
     setRefreshTrigger(prev => prev + 1);
+    // Scroll to work orders section
+    setTimeout(() => {
+      workOrdersRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 100);
   };
 
   const handleWorkOrderRejected = () => {
+    // Switch to REJECTED tab to show the newly rejected work order
+    setStatusFilter('REJECTED');
     // Refresh the work order list
     setRefreshTrigger(prev => prev + 1);
+    // Scroll to work orders section
+    setTimeout(() => {
+      workOrdersRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 100);
   };
 
   const handleViewApprovedOrders = () => {
+    console.log('[ClientPortal] handleViewApprovedOrders called');
+    console.log('[ClientPortal] Current statusFilter:', statusFilter);
+    console.log('[ClientPortal] Setting statusFilter to APPROVED');
     setStatusFilter('APPROVED');
     // Scroll to work orders section
     setTimeout(() => {
@@ -57,7 +105,7 @@ const ClientPortal = () => {
     );
   }
 
-  if (!clientUser) {
+  if (!user || !hasClientRole) {
     return null; // Will redirect via useEffect
   }
 
@@ -79,11 +127,12 @@ const ClientPortal = () => {
           <div className="flex items-center gap-4">
             <div className="hidden sm:flex items-center gap-2 text-sm">
               <User className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
-              <span className="font-medium">{clientUser.full_name}</span>
-              {clientUser.job_title && (
-                <span className="text-muted-foreground">• {clientUser.job_title}</span>
+              <span className="font-medium">{profile?.full_name || user.email}</span>
+              {profile?.job_title && (
+                <span className="text-muted-foreground">• {profile.job_title}</span>
               )}
             </div>
+            <PortalSwitcher variant="compact" />
             <Button
               variant="outline"
               size="sm"
@@ -114,7 +163,7 @@ const ClientPortal = () => {
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <User className="h-5 w-5" aria-hidden="true" />
-              Welkom, {clientUser.full_name}
+              Welkom, {profile?.full_name || user.email}
             </CardTitle>
             <CardDescription>
               Bekijk en keur opdrachtbonnen goed vanuit dit portal
@@ -148,8 +197,8 @@ const ClientPortal = () => {
                 <div>
                   <p className="font-medium">Contact Informatie</p>
                   <p className="text-sm text-muted-foreground">
-                    {clientUser.email}
-                    {clientUser.phone && ` • ${clientUser.phone}`}
+                    {profile?.email || user.email}
+                    {profile?.phone && ` • ${profile.phone}`}
                   </p>
                 </div>
               </div>

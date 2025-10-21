@@ -102,7 +102,7 @@ const OfficeDashboard = ({ onNavigate }: { onNavigate: (tab: string) => void }) 
         supabase
           .from('staff')
           .select('*', { count: 'exact', head: true })
-          .eq('is_active', true)
+          .eq('active', true)
           .then(result => {
             console.log('[Dashboard] Active staff:', result);
             return result;

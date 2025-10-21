@@ -7,7 +7,7 @@ import { Badge } from '@/components/ui/badge';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { useToast } from '@/hooks/use-toast';
 import { supabase } from '@/integrations/supabase/client';
-import { Loader2, Plus, Building2, Calendar, AlertTriangle, CheckCircle2, X, FileText } from 'lucide-react';
+import { Loader2, Plus, Building2, Calendar, AlertTriangle, CheckCircle2, X, FileText, Clock, Users } from 'lucide-react';
 import { getWeek, getYear, startOfWeek, endOfWeek, format } from 'date-fns';
 import { nl } from 'date-fns/locale';
 import { updateTimesheetStatus } from '@/lib/api';
@@ -103,15 +103,21 @@ const WeeklyStatementGenerator = ({ onSuccess, preFill, onClearPreFill }: Weekly
   };
 
   const loadPreviewTimesheets = async () => {
-    if (!projectId || !year || !weekNumber) return;
+    if (!projectId || !year || !weekNumber) {
+      console.log('⚠️ Preview skipped: missing required fields', { projectId, year, weekNumber });
+      return;
+    }
 
     setLoadingPreview(true);
+    console.log('📊 Loading preview timesheets for:', { projectId, year, weekNumber });
+
     try {
       const yearNum = parseInt(year);
       const weekNum = parseInt(weekNumber);
 
       // Calculate week dates
       const { weekStart, weekEnd } = calculateWeekDates(yearNum, weekNum);
+      console.log('📅 Week dates calculated:', { weekStart, weekEnd });
 
       // Fetch locations for this project
       const { data: locations, error: locationsError } = await supabase
@@ -119,11 +125,16 @@ const WeeklyStatementGenerator = ({ onSuccess, preFill, onClearPreFill }: Weekly
         .select('id, name')
         .eq('project_id', projectId);
 
-      if (locationsError) throw locationsError;
+      if (locationsError) {
+        console.error('❌ Error fetching locations:', locationsError);
+        throw locationsError;
+      }
 
       const locationIds = locations?.map(l => l.id) || [];
+      console.log('📍 Found locations:', locationIds.length);
 
       if (locationIds.length === 0) {
+        console.warn('⚠️ No locations found for this project');
         setPreviewTimesheets([]);
         return;
       }
@@ -147,7 +158,12 @@ const WeeklyStatementGenerator = ({ onSuccess, preFill, onClearPreFill }: Weekly
         .in('status', ['SUBMITTED', 'LOCKED'])
         .order('date');
 
-      if (timesheetsError) throw timesheetsError;
+      if (timesheetsError) {
+        console.error('❌ Error fetching timesheets:', timesheetsError);
+        throw timesheetsError;
+      }
+
+      console.log('📝 Found timesheets:', timesheets?.length || 0);
 
       // Transform to preview format
       const locationMap = new Map(locations?.map(l => [l.id, l.name]) || []);
@@ -169,9 +185,15 @@ const WeeklyStatementGenerator = ({ onSuccess, preFill, onClearPreFill }: Weekly
         };
       });
 
+      console.log('✅ Preview loaded successfully:', preview.length, 'timesheets');
       setPreviewTimesheets(preview);
     } catch (error: any) {
-      console.error('Error loading preview:', error);
+      console.error('❌ Error loading preview:', error);
+      toast({
+        title: 'Fout bij laden preview',
+        description: error.message || 'Kon dagstaten niet laden',
+        variant: 'destructive',
+      });
       setPreviewTimesheets([]);
     } finally {
       setLoadingPreview(false);
@@ -568,33 +590,61 @@ const WeeklyStatementGenerator = ({ onSuccess, preFill, onClearPreFill }: Weekly
         </Button>
       </Card>
 
-      {/* Preview Section */}
-      {projectId && year && weekNumber && (
-        <Card className="p-4">
+      {/* Preview Section - Always visible when any field is selected */}
+      {(projectId || year || weekNumber) && (
+        <Card className="p-4 border-2 border-primary/20">
           <div className="flex items-center justify-between mb-4">
-            <h3 className="font-semibold flex items-center gap-2">
-              <FileText className="h-5 w-5" />
+            <h3 className="font-semibold flex items-center gap-2 text-lg">
+              <FileText className="h-5 w-5 text-primary" />
               Preview Dagstaten
+              {projectId && year && weekNumber && (
+                <Badge variant="outline" className="ml-2">
+                  Week {weekNumber} - {year}
+                </Badge>
+              )}
             </h3>
-            {loadingPreview && <Loader2 className="h-4 w-4 animate-spin" />}
+            {loadingPreview && <Loader2 className="h-4 w-4 animate-spin text-primary" />}
           </div>
 
+          {/* Show instruction if not all fields selected */}
+          {(!projectId || !year || !weekNumber) && (
+            <Alert className="bg-blue-50 border-blue-200">
+              <AlertTriangle className="h-4 w-4 text-blue-600" />
+              <AlertDescription className="text-blue-900">
+                Selecteer eerst een project, jaar en weeknummer om de dagstaten voor deze week te bekijken.
+              </AlertDescription>
+            </Alert>
+          )}
+
           {/* Warning for unlocked timesheets */}
-          {hasUnlockedTimesheets && (
+          {projectId && year && weekNumber && hasUnlockedTimesheets && (
             <Alert variant="destructive" className="mb-4">
               <AlertTriangle className="h-4 w-4" />
               <AlertDescription>
-                Er zijn nog dagstaten die niet goedgekeurd zijn. Alleen goedgekeurde dagstaten worden opgenomen in de afrekenstaat.
+                Er zijn nog dagstaten die niet goedgekeurd zijn. Klik op het badge om deze goed te keuren. Alleen goedgekeurde dagstaten worden opgenomen in de afrekenstaat.
               </AlertDescription>
             </Alert>
           )}
 
           {/* No timesheets found */}
-          {!loadingPreview && previewTimesheets.length === 0 && (
-            <Alert>
-              <AlertTriangle className="h-4 w-4" />
-              <AlertDescription>
-                Geen dagstaten gevonden voor deze week. Controleer of er dagstaten zijn ingediend voor dit project in de geselecteerde week.
+          {projectId && year && weekNumber && !loadingPreview && previewTimesheets.length === 0 && (
+            <Alert className="bg-orange-50 border-orange-200">
+              <AlertTriangle className="h-4 w-4 text-orange-600" />
+              <AlertDescription className="text-orange-900">
+                <div className="space-y-2">
+                  <p className="font-medium">Geen dagstaten gevonden voor deze week</p>
+                  <p className="text-sm">
+                    Controleer of er dagstaten zijn ingediend en goedgekeurd voor dit project in de geselecteerde week.
+                  </p>
+                  <p className="text-sm">
+                    Mogelijke oorzaken:
+                  </p>
+                  <ul className="text-sm list-disc list-inside ml-2">
+                    <li>Geen dagstaten ingediend voor deze week</li>
+                    <li>Dagstaten zijn nog niet goedgekeurd (status moet SUBMITTED of LOCKED zijn)</li>
+                    <li>Verkeerde week of project geselecteerd</li>
+                  </ul>
+                </div>
               </AlertDescription>
             </Alert>
           )}
@@ -628,53 +678,144 @@ const WeeklyStatementGenerator = ({ onSuccess, preFill, onClearPreFill }: Weekly
                 </div>
               </div>
 
-              {/* Timesheet list */}
-              <div className="space-y-2">
-                {previewTimesheets.map((timesheet) => {
-                  const isApproving = approvingIds.has(timesheet.id);
+              {/* Timesheet list - Grouped by status */}
+              <div className="space-y-6">
+                {/* Unlocked timesheets first (if any) */}
+                {previewTimesheets.filter(ts => ts.status === 'SUBMITTED').length > 0 && (
+                  <div className="space-y-3">
+                    <div className="flex items-center gap-2 pb-2 border-b">
+                      <AlertTriangle className="h-5 w-5 text-orange-600" />
+                      <h4 className="font-semibold text-orange-900">
+                        Nog goed te keuren ({previewTimesheets.filter(ts => ts.status === 'SUBMITTED').length})
+                      </h4>
+                    </div>
+                    {previewTimesheets
+                      .filter(ts => ts.status === 'SUBMITTED')
+                      .map((timesheet) => {
+                        const isApproving = approvingIds.has(timesheet.id);
 
-                  return (
-                    <Card key={timesheet.id} className="p-3 bg-muted/30">
-                      <div className="flex items-center justify-between">
-                        <div className="flex-1">
-                          <div className="flex items-center gap-2">
-                            <Calendar className="h-4 w-4 text-muted-foreground" />
-                            <span className="font-medium">
-                              {format(new Date(timesheet.date), 'EEEE d MMMM', { locale: nl })}
-                            </span>
-                            {timesheet.status === 'LOCKED' ? (
-                              <Badge className="bg-success text-success-foreground text-xs">
-                                <CheckCircle2 className="h-3 w-3 mr-1" />
-                                Goedgekeurd
-                              </Badge>
-                            ) : (
-                              <Badge
-                                variant="outline"
-                                className="bg-warning text-warning-foreground text-xs cursor-pointer hover:bg-warning/80 transition-colors"
-                                onClick={() => handleApproveTimesheet(timesheet.id)}
-                              >
-                                {isApproving ? (
-                                  <>
-                                    <Loader2 className="h-3 w-3 mr-1 animate-spin" />
-                                    Bezig...
-                                  </>
-                                ) : (
-                                  <>
-                                    <AlertTriangle className="h-3 w-3 mr-1" />
-                                    Nog goedkeuren
-                                  </>
-                                )}
-                              </Badge>
-                            )}
+                        return (
+                          <Card
+                            key={timesheet.id}
+                            className="p-4 border-l-4 border-l-orange-500 bg-orange-50/50 hover:shadow-md transition-shadow"
+                          >
+                            <div className="space-y-3">
+                              {/* Header */}
+                              <div className="flex items-start justify-between gap-4">
+                                <div className="flex-1">
+                                  <div className="flex items-center gap-2 mb-1">
+                                    <Calendar className="h-5 w-5 text-orange-600" />
+                                    <span className="font-semibold text-lg">
+                                      {format(new Date(timesheet.date), 'EEEE d MMMM', { locale: nl })}
+                                    </span>
+                                  </div>
+                                  <div className="flex items-center gap-4 text-sm text-muted-foreground">
+                                    <div className="flex items-center gap-1">
+                                      <Users className="h-4 w-4" />
+                                      <span>{timesheet.foreman_name}</span>
+                                    </div>
+                                    <div className="flex items-center gap-1">
+                                      <Building2 className="h-4 w-4" />
+                                      <span>{timesheet.location_name}</span>
+                                    </div>
+                                  </div>
+                                </div>
+                                <Badge
+                                  variant="outline"
+                                  className="bg-orange-100 text-orange-900 border-orange-300 cursor-pointer hover:bg-orange-200 transition-colors px-4 py-2"
+                                  onClick={() => handleApproveTimesheet(timesheet.id)}
+                                >
+                                  {isApproving ? (
+                                    <>
+                                      <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                                      Bezig met goedkeuren...
+                                    </>
+                                  ) : (
+                                    <>
+                                      <AlertTriangle className="h-4 w-4 mr-2" />
+                                      Klik om goed te keuren
+                                    </>
+                                  )}
+                                </Badge>
+                              </div>
+
+                              {/* Stats */}
+                              <div className="flex items-center gap-6 pt-2 border-t border-orange-200">
+                                <div className="flex items-center gap-2">
+                                  <Users className="h-4 w-4 text-orange-600" />
+                                  <span className="text-sm font-medium">{timesheet.total_entries}</span>
+                                  <span className="text-sm text-muted-foreground">
+                                    medewerker{timesheet.total_entries !== 1 ? 's' : ''}
+                                  </span>
+                                </div>
+                                <div className="flex items-center gap-2">
+                                  <Clock className="h-4 w-4 text-orange-600" />
+                                  <span className="text-sm font-medium">{timesheet.total_hours.toFixed(1)}</span>
+                                  <span className="text-sm text-muted-foreground">uren</span>
+                                </div>
+                              </div>
+                            </div>
+                          </Card>
+                        );
+                      })}
+                  </div>
+                )}
+
+                {/* Locked timesheets */}
+                {previewTimesheets.filter(ts => ts.status === 'LOCKED').length > 0 && (
+                  <div className="space-y-3">
+                    <div className="flex items-center gap-2 pb-2 border-b">
+                      <CheckCircle2 className="h-5 w-5 text-green-600" />
+                      <h4 className="font-semibold text-green-900">
+                        Goedgekeurd ({previewTimesheets.filter(ts => ts.status === 'LOCKED').length})
+                      </h4>
+                    </div>
+                    {previewTimesheets
+                      .filter(ts => ts.status === 'LOCKED')
+                      .map((timesheet) => (
+                        <Card
+                          key={timesheet.id}
+                          className="p-4 border-l-4 border-l-green-500 bg-green-50/30 hover:shadow-sm transition-shadow"
+                        >
+                          <div className="space-y-2">
+                            {/* Header */}
+                            <div className="flex items-start justify-between gap-4">
+                              <div className="flex-1">
+                                <div className="flex items-center gap-2 mb-1">
+                                  <Calendar className="h-4 w-4 text-green-600" />
+                                  <span className="font-medium">
+                                    {format(new Date(timesheet.date), 'EEEE d MMMM', { locale: nl })}
+                                  </span>
+                                  <Badge className="bg-green-600 text-white text-xs">
+                                    <CheckCircle2 className="h-3 w-3 mr-1" />
+                                    Goedgekeurd
+                                  </Badge>
+                                </div>
+                                <div className="flex items-center gap-4 text-sm text-muted-foreground">
+                                  <div className="flex items-center gap-1">
+                                    <Users className="h-3 w-3" />
+                                    <span>{timesheet.foreman_name}</span>
+                                  </div>
+                                  <div className="flex items-center gap-1">
+                                    <Building2 className="h-3 w-3" />
+                                    <span>{timesheet.location_name}</span>
+                                  </div>
+                                  <div className="flex items-center gap-1">
+                                    <Users className="h-3 w-3" />
+                                    <span>{timesheet.total_entries} medewerker{timesheet.total_entries !== 1 ? 's' : ''}</span>
+                                  </div>
+                                  <div className="flex items-center gap-1">
+                                    <Clock className="h-3 w-3" />
+                                    <span>{timesheet.total_hours.toFixed(1)}u</span>
+                                  </div>
+                                </div>
+                              </div>
+                            </div>
                           </div>
-                          <div className="text-sm text-muted-foreground mt-1">
-                            {timesheet.foreman_name} • {timesheet.location_name} • {timesheet.total_entries} medewerker{timesheet.total_entries !== 1 ? 's' : ''} • {timesheet.total_hours.toFixed(1)}u
-                          </div>
-                        </div>
-                      </div>
-                    </Card>
-                  );
-                })}
+                        </Card>
+                      ))}
+                  </div>
+                )}
               </div>
             </>
           )}

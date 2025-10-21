@@ -19,18 +19,20 @@ import {
   AlertCircle,
   FileSignature,
   User,
-  Download
+  Download,
+  Mail
 } from 'lucide-react';
 import { format } from 'date-fns';
 import { nl } from 'date-fns/locale';
 import { useToast } from '@/hooks/use-toast';
 import { supabase } from '@/integrations/supabase/client';
-import { useClientPortalAuth } from '@/hooks/useClientPortalAuth';
+import { useAuth } from '@/hooks/useAuth';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import WorkOrderPDF from '@/components/pdf/WorkOrderPDF';
 import { downloadPDF } from '@/lib/pdf-utils';
 import SignaturePad from '@/components/ui/signature-pad';
 import { checkAutoNavigate } from '@/lib/workflow-navigator';
+import InvoicePreviewModal from '@/components/client/InvoicePreviewModal';
 
 interface WorkOrderDetailProps {
   workOrderId: string | null;
@@ -43,7 +45,7 @@ interface WorkOrderDetailProps {
 interface WorkOrderData {
   id: string;
   work_order_number: string;
-  status: 'DRAFT' | 'SENT' | 'APPROVED' | 'REJECTED' | 'EXPIRED';
+  status: 'DRAFT' | 'SENT' | 'APPROVED' | 'REJECTED' | 'EXPIRED' | 'INVOICED';
   weekly_statement_id: string;
   client_id: string;
   total_costs: number;
@@ -56,6 +58,9 @@ interface WorkOrderData {
   rejected_at: string | null;
   rejection_reason: string | null;
   signature_url: string | null;
+  invoice_sent_at?: string | null;
+  invoice_sent_to_email?: string | null;
+  invoice_number?: string | null;
   created_at: string;
   weekly_statement: {
     week_number: number;
@@ -77,7 +82,7 @@ interface WorkOrderData {
 const WorkOrderDetail = ({ workOrderId, open, onOpenChange, onApproved, onRejected }: WorkOrderDetailProps) => {
   const { toast } = useToast();
   const navigate = useNavigate();
-  const { clientUser } = useClientPortalAuth();
+  const { user: clientUser } = useAuth();
   const [workOrder, setWorkOrder] = useState<WorkOrderData | null>(null);
   const [loading, setLoading] = useState(false);
   const [approving, setApproving] = useState(false);
@@ -88,6 +93,7 @@ const WorkOrderDetail = ({ workOrderId, open, onOpenChange, onApproved, onReject
   const [generatingPDF, setGeneratingPDF] = useState(false);
   const [signatureData, setSignatureData] = useState<string | null>(null);
   const [verificationCode, setVerificationCode] = useState('');
+  const [showInvoicePreview, setShowInvoicePreview] = useState(false);
 
   useEffect(() => {
     if (workOrderId && open) {
@@ -197,9 +203,14 @@ const WorkOrderDetail = ({ workOrderId, open, onOpenChange, onApproved, onReject
 
     setApproving(true);
     try {
+      console.log('[WorkOrderDetail] Starting approval process...', { workOrderId: workOrder.id, clientUserId: clientUser.id });
+
       // Upload signature to Supabase Storage
+      console.log('[WorkOrderDetail] Converting signature to blob...');
       const signatureBlob = await (await fetch(signatureData)).blob();
       const fileName = `signature_${workOrder.id}_${Date.now()}.png`;
+
+      console.log('[WorkOrderDetail] Uploading signature to storage...', { fileName });
       const { data: uploadData, error: uploadError } = await supabase.storage
         .from('work-order-signatures')
         .upload(fileName, signatureBlob, {
@@ -207,14 +218,22 @@ const WorkOrderDetail = ({ workOrderId, open, onOpenChange, onApproved, onReject
           upsert: false,
         });
 
-      if (uploadError) throw uploadError;
+      if (uploadError) {
+        console.error('[WorkOrderDetail] Signature upload error:', uploadError);
+        throw uploadError;
+      }
+
+      console.log('[WorkOrderDetail] Signature uploaded successfully:', uploadData);
 
       // Get public URL for the signature
       const { data: { publicUrl } } = supabase.storage
         .from('work-order-signatures')
         .getPublicUrl(fileName);
 
+      console.log('[WorkOrderDetail] Public URL generated:', publicUrl);
+
       // Update work order status to APPROVED with signature
+      console.log('[WorkOrderDetail] Updating work order status...');
       const { error: updateError } = await supabase
         .from('work_orders')
         .update({
@@ -230,11 +249,17 @@ const WorkOrderDetail = ({ workOrderId, open, onOpenChange, onApproved, onReject
         })
         .eq('id', workOrder.id);
 
-      if (updateError) throw updateError;
+      if (updateError) {
+        console.error('[WorkOrderDetail] Work order update error:', updateError);
+        throw updateError;
+      }
+
+      console.log('[WorkOrderDetail] Work order updated successfully');
 
       // Create approval record in audit trail
+      console.log('[WorkOrderDetail] Creating approval audit record...');
       const { error: approvalError } = await supabase
-        .from('client_approvals')
+        .from('kantoor.client_approvals')
         .insert({
           work_order_id: workOrder.id,
           client_portal_user_id: clientUser.id,
@@ -246,9 +271,13 @@ const WorkOrderDetail = ({ workOrderId, open, onOpenChange, onApproved, onReject
         });
 
       if (approvalError) {
-        console.error('Error creating approval record:', approvalError);
+        console.error('[WorkOrderDetail] Approval audit record error (non-fatal):', approvalError);
         // Don't fail the whole operation if audit trail fails
+      } else {
+        console.log('[WorkOrderDetail] Approval audit record created successfully');
       }
+
+      console.log('[WorkOrderDetail] Approval process completed successfully');
 
       toast({
         title: 'Opdrachtbon goedgekeurd',
@@ -261,16 +290,18 @@ const WorkOrderDetail = ({ workOrderId, open, onOpenChange, onApproved, onReject
       setSignatureData(null);
       setVerificationCode('');
 
-      // Trigger workflow completion
-      checkAutoNavigate('workorder_approved', 'client_approval', navigate);
+      // Navigate to invoice send page for automatic flow
+      console.log('[WorkOrderDetail] Navigating to invoice send page...');
+      navigate(`/invoice-send/${workOrder.id}`);
     } catch (err: any) {
-      console.error('Error approving work order:', err);
+      console.error('[WorkOrderDetail] Error approving work order:', err);
       toast({
         title: 'Fout bij goedkeuren',
         description: err.message || 'Kon opdrachtbon niet goedkeuren',
         variant: 'destructive',
       });
     } finally {
+      console.log('[WorkOrderDetail] Setting approving state to false');
       setApproving(false);
     }
   };
@@ -303,12 +334,12 @@ const WorkOrderDetail = ({ workOrderId, open, onOpenChange, onApproved, onReject
 
       // Create rejection record in audit trail
       const { error: rejectionError } = await supabase
-        .from('client_approvals')
+        .from('kantoor.client_approvals')
         .insert({
           work_order_id: workOrder.id,
           client_portal_user_id: clientUser.id,
           action: 'REJECTED',
-          comments: rejectionReason,
+          notes: rejectionReason,
           ip_address: null,
           user_agent: navigator.userAgent,
         });
@@ -341,8 +372,22 @@ const WorkOrderDetail = ({ workOrderId, open, onOpenChange, onApproved, onReject
   const handleDownloadPDF = async () => {
     if (!workOrder) return;
 
+    console.log('[WorkOrderDetail] Starting PDF generation for:', workOrder.work_order_number);
     setGeneratingPDF(true);
+
+    // Set a timeout to prevent infinite loading
+    const timeoutId = setTimeout(() => {
+      console.error('[WorkOrderDetail] PDF generation timeout after 30 seconds');
+      setGeneratingPDF(false);
+      toast({
+        title: 'Time-out',
+        description: 'PDF genereren duurde te lang. Probeer het opnieuw.',
+        variant: 'destructive',
+      });
+    }, 30000); // 30 second timeout
+
     try {
+      console.log('[WorkOrderDetail] Fetching client data for:', workOrder.client_id);
       // Fetch full client details
       const { data: clientData, error: clientError } = await supabase
         .from('clients')
@@ -350,7 +395,34 @@ const WorkOrderDetail = ({ workOrderId, open, onOpenChange, onApproved, onReject
         .eq('id', workOrder.client_id)
         .single();
 
-      if (clientError) throw clientError;
+      if (clientError) {
+        console.error('[WorkOrderDetail] Client fetch error:', clientError);
+        throw clientError;
+      }
+
+      console.log('[WorkOrderDetail] Client data fetched:', clientData?.name);
+
+      // Validate work order data before PDF generation
+      console.log('[WorkOrderDetail] Validating work order data...');
+      if (!workOrder.weekly_statement) {
+        throw new Error('Weekstaat data ontbreekt');
+      }
+      if (!workOrder.weekly_statement.project) {
+        throw new Error('Project data ontbreekt');
+      }
+      if (!workOrder.weekly_statement.week_start || !workOrder.weekly_statement.week_end) {
+        throw new Error('Weekstaat periode data ontbreekt');
+      }
+      if (typeof workOrder.weekly_statement.total_hours !== 'number') {
+        throw new Error('Uren data ontbreekt');
+      }
+      if (typeof workOrder.weekly_statement.total_staff_costs !== 'number') {
+        throw new Error('Personeelskosten data ontbreekt');
+      }
+      if (typeof workOrder.weekly_statement.total_machine_costs !== 'number') {
+        throw new Error('Materieelkosten data ontbreekt');
+      }
+      console.log('[WorkOrderDetail] Data validation passed');
 
       // TODO: Fetch company details from settings table
       // For now, using placeholder company data
@@ -366,6 +438,7 @@ const WorkOrderDetail = ({ workOrderId, open, onOpenChange, onApproved, onReject
         iban: 'NL12 BANK 0123 4567 89',
       };
 
+      console.log('[WorkOrderDetail] Creating PDF component...');
       // Generate PDF component
       const pdfComponent = (
         <WorkOrderPDF
@@ -377,15 +450,21 @@ const WorkOrderDetail = ({ workOrderId, open, onOpenChange, onApproved, onReject
         />
       );
 
+      console.log('[WorkOrderDetail] Calling downloadPDF...');
       const filename = `${workOrder.work_order_number}.pdf`;
       await downloadPDF(pdfComponent, filename);
+
+      clearTimeout(timeoutId);
+      console.log('[WorkOrderDetail] PDF downloaded successfully');
 
       toast({
         title: 'PDF gedownload',
         description: `${workOrder.work_order_number} is succesvol gedownload.`,
       });
     } catch (error: any) {
-      console.error('Error generating PDF:', error);
+      clearTimeout(timeoutId);
+      console.error('[WorkOrderDetail] Error generating PDF:', error);
+      console.error('[WorkOrderDetail] Error stack:', error?.stack);
       toast({
         title: 'Fout bij genereren PDF',
         description: error.message || 'Kon PDF niet genereren',
@@ -597,8 +676,43 @@ const WorkOrderDetail = ({ workOrderId, open, onOpenChange, onApproved, onReject
                 </div>
               )}
 
-              {/* Secondary Actions (Download PDF / Close) */}
+              {/* Secondary Actions (Download PDF / Send Invoice / Close) */}
               <div className="flex gap-3">
+                {workOrder.status === 'APPROVED' && !workOrder.invoice_sent_at && (
+                  <Button
+                    onClick={() => setShowInvoicePreview(true)}
+                    className="flex-1"
+                    size="lg"
+                  >
+                    <FileText className="h-4 w-4 mr-2" />
+                    Factuur Versturen
+                  </Button>
+                )}
+
+                {workOrder.status === 'INVOICED' && (
+                  <div className="flex-1">
+                    <Button
+                      disabled
+                      className="w-full bg-gray-400 text-white cursor-not-allowed"
+                      size="lg"
+                    >
+                      <FileText className="h-4 w-4 mr-2" />
+                      Factuur Verstuurd
+                    </Button>
+                    {workOrder.invoice_sent_at && (
+                      <div className="mt-2 text-xs text-muted-foreground">
+                        <p>Verstuurd op {format(new Date(workOrder.invoice_sent_at), 'd MMMM yyyy, HH:mm', { locale: nl })}</p>
+                        {workOrder.invoice_sent_to_email && (
+                          <p>naar {workOrder.invoice_sent_to_email}</p>
+                        )}
+                        {workOrder.invoice_number && (
+                          <p>Factuur: {workOrder.invoice_number}</p>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 <Button
                   variant="outline"
                   size={canApprove ? "default" : "lg"}
@@ -664,7 +778,7 @@ const WorkOrderDetail = ({ workOrderId, open, onOpenChange, onApproved, onReject
                   maxLength={4}
                 />
                 <p className="text-xs text-muted-foreground mt-2">
-                  Voer de verificatiecode in die u per e-mail heeft ontvangen.
+                  Voer de verificatiecode in die u per e-mail heeft ontvangen. Voor test-doeleinden: gebruik code <strong>1234</strong>.
                 </p>
               </div>
 
@@ -774,6 +888,18 @@ const WorkOrderDetail = ({ workOrderId, open, onOpenChange, onApproved, onReject
           )}
         </div>
       </DialogContent>
+      {/* Invoice preview/send modal */}
+      {workOrder && (
+        <InvoicePreviewModal
+          workOrder={workOrder}
+          open={showInvoicePreview}
+          onOpenChange={setShowInvoicePreview}
+          onEmailSent={() => {
+            // After sending, close the detail modal as well
+            onOpenChange(false);
+          }}
+        />
+      )}
     </Dialog>
   );
 };

@@ -14,6 +14,18 @@ const MAX_ATTEMPTS = 5;
 const LOCKOUT_DURATION = 15 * 60 * 1000; // 15 minutes in milliseconds
 const ATTEMPT_WINDOW = 15 * 60 * 1000; // 15 minute window
 
+// In development and test mode we should not block the user with a client-side lockout.
+// This avoids situations where the backend accepts the credentials (e.g., verified via curl)
+// but the frontend still prevents login due to a stale localStorage state.
+const isRateLimiterDisabled = (): boolean => {
+  // Vite exposes import.meta.env.DEV for dev server; also respect explicit VITE_TEST_MODE
+  const testMode = (import.meta as any)?.env?.VITE_TEST_MODE;
+  const isDev = (import.meta as any)?.env?.DEV;
+  const isLocalhost = typeof window !== 'undefined' &&
+    /localhost|127\.0\.0\.1/.test(window.location.hostname);
+  return Boolean(isDev || isLocalhost || testMode === 'true');
+};
+
 /**
  * Get current rate limit state from localStorage
  */
@@ -49,6 +61,9 @@ const saveRateLimitState = (state: RateLimitState): void => {
  * Check if the user is currently locked out
  */
 export const isLockedOut = (): { locked: boolean; remainingTime?: number } => {
+  if (isRateLimiterDisabled()) {
+    return { locked: false };
+  }
   const state = getRateLimitState();
   const now = Date.now();
 
@@ -77,6 +92,10 @@ export const recordFailedAttempt = (): {
   attemptsRemaining: number;
   lockedUntil?: number;
 } => {
+  if (isRateLimiterDisabled()) {
+    // No-op in dev/test to prevent accidental lockouts while debugging
+    return { shouldLockout: false, attemptsRemaining: MAX_ATTEMPTS };
+  }
   const state = getRateLimitState();
   const now = Date.now();
 
@@ -113,6 +132,11 @@ export const recordFailedAttempt = (): {
  * Record a successful login (resets rate limit)
  */
 export const recordSuccessfulLogin = (): void => {
+  if (isRateLimiterDisabled()) {
+    // Still clear any residual state to be safe
+    try { localStorage.removeItem(STORAGE_KEY); } catch { /* noop */ }
+    return;
+  }
   saveRateLimitState({
     attempts: 0,
     lastAttempt: 0,

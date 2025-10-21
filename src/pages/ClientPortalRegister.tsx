@@ -56,9 +56,10 @@ const ClientPortalRegister = () => {
     }
 
     // Validate password
-    const passwordValidation = validatePassword(password);
-    if (!passwordValidation.isValid) {
-      setPasswordError(passwordValidation.errors[0] || 'Wachtwoord voldoet niet aan de eisen');
+    const passwordErrors = validatePassword(password);
+    console.log('Password validation result:', passwordErrors);
+    if (passwordErrors && passwordErrors.length > 0) {
+      setPasswordError(passwordErrors[0] || 'Wachtwoord voldoet niet aan de eisen');
       isValid = false;
     }
 
@@ -74,18 +75,73 @@ const ClientPortalRegister = () => {
   const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
 
-    if (!validateForm()) {
+    // Get values directly from form inputs as fallback
+    const fullNameInput = (e.target as HTMLFormElement).querySelector('#fullName') as HTMLInputElement;
+    const emailInput = (e.target as HTMLFormElement).querySelector('#email') as HTMLInputElement;
+    const phoneInput = (e.target as HTMLFormElement).querySelector('#phone') as HTMLInputElement;
+    const jobTitleInput = (e.target as HTMLFormElement).querySelector('#jobTitle') as HTMLInputElement;
+    const passwordInput = (e.target as HTMLFormElement).querySelector('#password') as HTMLInputElement;
+    const confirmPasswordInput = (e.target as HTMLFormElement).querySelector('#confirmPassword') as HTMLInputElement;
+
+    // Use form values as fallback if state is empty
+    const actualFullName = fullName || fullNameInput?.value || '';
+    const actualEmail = email || emailInput?.value || '';
+    const actualPhone = phone || phoneInput?.value || '';
+    const actualJobTitle = jobTitle || jobTitleInput?.value || '';
+    const actualPassword = password || passwordInput?.value || '';
+    const actualConfirmPassword = confirmPassword || confirmPasswordInput?.value || '';
+
+    // Validate with actual values
+    let isValid = true;
+
+    // Reset errors
+    setEmailError('');
+    setPasswordError('');
+    setConfirmPasswordError('');
+    setFullNameError('');
+
+    // Validate email
+    const emailRegex = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/;
+    if (!actualEmail) {
+      setEmailError('E-mailadres is verplicht');
+      isValid = false;
+    } else if (!emailRegex.test(actualEmail)) {
+      setEmailError('Ongeldig e-mailadres');
+      isValid = false;
+    }
+
+    // Validate full name
+    if (!actualFullName || actualFullName.trim().length < 2) {
+      setFullNameError('Volledige naam is verplicht (minimaal 2 karakters)');
+      isValid = false;
+    }
+
+    // Validate password
+    const passwordErrors = validatePassword(actualPassword);
+    console.log('Password validation result:', passwordErrors);
+    if (passwordErrors && passwordErrors.length > 0) {
+      setPasswordError(passwordErrors[0] || 'Wachtwoord voldoet niet aan de eisen');
+      isValid = false;
+    }
+
+    // Validate password confirmation
+    if (actualPassword !== actualConfirmPassword) {
+      setConfirmPasswordError('Wachtwoorden komen niet overeen');
+      isValid = false;
+    }
+
+    if (!isValid) {
       return;
     }
 
     setIsLoading(true);
 
     const { error } = await signUp(
-      email,
-      password,
-      fullName,
-      phone || undefined,
-      jobTitle || undefined
+      actualEmail,
+      actualPassword,
+      actualFullName,
+      actualPhone || undefined,
+      actualJobTitle || undefined
     );
 
     if (!error) {

@@ -12,11 +12,13 @@ import AppGuideDialog from '@/components/ui/app-guide-dialog';
 import { TestModeToggle } from '@/components/test-mode/TestModeToggle';
 import { TestModeMenu } from '@/components/test-mode/TestModeMenu';
 import { WorkflowNavigatorToggle } from '@/components/workflow/WorkflowNavigatorToggle';
+import { PortalSwitcher } from '@/components/ui/portal-switcher';
+import { EnvDebug } from '@/components/EnvDebug';
 import { safeTestModeCheck, isProduction } from '@/lib/test-mode';
 import { checkAutoNavigate } from '@/lib/workflow-navigator';
 
 const Foreman = () => {
-  const { signOut, user, userRole } = useAuth();
+  const { signOut, emergencyLogout, user, userRole } = useAuth();
   const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState('new');
   const [profile, setProfile] = useState<any>(null);
@@ -52,13 +54,25 @@ const Foreman = () => {
     setActiveTab('new');
   };
 
-  const handleFormSuccess = (timesheetId: string) => {
+  const handleFormSuccess = async (timesheetId: string) => {
     setEditingTimesheetId(null);
     isProgrammaticSwitch.current = true;
     setActiveTab('history');
 
-    // Trigger workflow navigation to office timesheets tab with timesheet context
-    checkAutoNavigate('timesheet_submitted', 'foreman', navigate, { timesheetId });
+    // Check if timesheet was submitted (not just saved as draft)
+    const { data: timesheet } = await supabase
+      .from('timesheets')
+      .select('status')
+      .eq('id', timesheetId)
+      .single();
+
+    // If submitted, navigate to approval page
+    if (timesheet?.status === 'SUBMITTED') {
+      navigate(`/timesheet-approval/${timesheetId}`);
+    } else {
+      // Trigger workflow navigation to office timesheets tab with timesheet context
+      checkAutoNavigate('timesheet_submitted', 'foreman', navigate, { timesheetId });
+    }
   };
 
   const handleTabChange = (value: string) => {
@@ -102,19 +116,21 @@ const Foreman = () => {
           <div className="flex items-center gap-2">
             <AppGuideDialog variant="foreman" onNavigate={setActiveTab} />
             {!isProduction() && <TestModeMenu />}
-            {isOfficeUser && (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => navigate('/office')}
-                aria-label="Terug naar kantoorportaal"
-                className="border-accent/50 hover:bg-accent/10"
-              >
-                <Building2 className="mr-2 h-4 w-4" aria-hidden="true" />
-                Terug naar Kantoor
-              </Button>
-            )}
-            <Button variant="outline" size="sm" onClick={signOut} aria-label="Uitloggen en terug naar inlogpagina">
+            <PortalSwitcher variant="compact" />
+            <Button 
+              variant="outline" 
+              size="sm" 
+              onClick={async () => {
+                console.log('🔓 [Foreman] Logout button clicked');
+                try {
+                  await signOut();
+                } catch (error) {
+                  console.error('🔓 [Foreman] Normal logout failed, using emergency logout:', error);
+                  emergencyLogout();
+                }
+              }} 
+              aria-label="Uitloggen en terug naar inlogpagina"
+            >
               <LogOut className="mr-2 h-4 w-4" aria-hidden="true" />
               Uitloggen
             </Button>
@@ -123,6 +139,9 @@ const Foreman = () => {
       </header>
 
       <main id="main-content" className="container mx-auto px-4 py-6 max-w-4xl">
+        {/* Environment Debug - Temporary */}
+        {!isProduction() && <EnvDebug />}
+        
         {/* Test Mode Toggle */}
         {safeTestModeCheck() && (
           <div className="mb-6">

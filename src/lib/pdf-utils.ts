@@ -8,21 +8,41 @@ import { ReactElement } from 'react';
  */
 export const downloadPDF = async (component: ReactElement, filename: string): Promise<void> => {
   try {
-    // Generate PDF blob
-    const blob = await pdf(component).toBlob();
+    console.log('[pdf-utils] Starting PDF blob generation...');
+
+    // Create a timeout promise
+    const timeoutPromise = new Promise<never>((_, reject) => {
+      setTimeout(() => {
+        reject(new Error('PDF genereren timeout na 25 seconden'));
+      }, 25000); // 25 second timeout (slightly less than component timeout)
+    });
+
+    // Race between PDF generation and timeout
+    const blob = await Promise.race([
+      pdf(component).toBlob(),
+      timeoutPromise
+    ]);
+
+    console.log('[pdf-utils] PDF blob generated, size:', blob.size, 'bytes');
 
     // Create download link
+    console.log('[pdf-utils] Creating download link...');
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
     link.download = filename;
     link.click();
 
+    console.log('[pdf-utils] Download triggered for:', filename);
+
     // Cleanup
     URL.revokeObjectURL(url);
-  } catch (error) {
-    console.error('Error generating PDF:', error);
-    throw new Error('Kon PDF niet genereren');
+    console.log('[pdf-utils] Cleanup complete');
+  } catch (error: any) {
+    console.error('[pdf-utils] Error generating PDF:', error);
+    console.error('[pdf-utils] Error message:', error?.message);
+    console.error('[pdf-utils] Error stack:', error?.stack);
+    throw new Error(error?.message || 'Kon PDF niet genereren');
   }
 };
 

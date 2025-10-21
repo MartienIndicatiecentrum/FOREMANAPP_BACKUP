@@ -51,6 +51,7 @@ interface WorkOrderPDFProps {
     btw_number: string;
     iban: string;
   };
+  isInvoice?: boolean;
 }
 
 // Create styles
@@ -145,7 +146,8 @@ const styles = StyleSheet.create({
     padding: 12,
     backgroundColor: '#f9fafb',
     borderRadius: 4,
-    border: 1,
+    borderWidth: 1,
+    borderStyle: 'solid',
     borderColor: '#e5e7eb',
   },
   projectRow: {
@@ -186,7 +188,8 @@ const styles = StyleSheet.create({
   },
   tableRow: {
     flexDirection: 'row',
-    borderBottom: 1,
+    borderBottomWidth: 1,
+    borderBottomStyle: 'solid',
     borderBottomColor: '#e5e7eb',
     padding: 8,
     minHeight: 30,
@@ -219,7 +222,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     padding: 6,
-    borderBottom: 1,
+    borderBottomWidth: 1,
+    borderBottomStyle: 'solid',
     borderBottomColor: '#e5e7eb',
   },
   totalLabel: {
@@ -253,7 +257,8 @@ const styles = StyleSheet.create({
   signatureSection: {
     marginTop: 40,
     paddingTop: 20,
-    borderTop: 1,
+    borderTopWidth: 1,
+    borderTopStyle: 'solid',
     borderTopColor: '#e5e7eb',
   },
   signatureRow: {
@@ -270,7 +275,8 @@ const styles = StyleSheet.create({
     marginBottom: 30,
   },
   signatureLine: {
-    borderTop: 1,
+    borderTopWidth: 1,
+    borderTopStyle: 'solid',
     borderTopColor: '#9ca3af',
     marginBottom: 5,
   },
@@ -285,7 +291,8 @@ const styles = StyleSheet.create({
     bottom: 30,
     left: 40,
     right: 40,
-    borderTop: 1,
+    borderTopWidth: 1,
+    borderTopStyle: 'solid',
     borderTopColor: '#e5e7eb',
     paddingTop: 10,
   },
@@ -332,6 +339,7 @@ const styles = StyleSheet.create({
 export const WorkOrderPDF: React.FC<WorkOrderPDFProps> = ({
   workOrder,
   weeklyStatement,
+  isInvoice = false,
   project,
   client,
   company,
@@ -399,10 +407,10 @@ export const WorkOrderPDF: React.FC<WorkOrderPDFProps> = ({
             </View>
 
             <View style={styles.documentInfo}>
-              <Text style={styles.documentTitle}>OPDRACHTBON</Text>
+              <Text style={styles.documentTitle}>{isInvoice ? 'FACTUUR' : 'OPDRACHTBON'}</Text>
               <Text style={styles.documentNumber}>{workOrder.work_order_number}</Text>
               <Text style={styles.documentDate}>
-                Datum: {format(new Date(workOrder.created_at), 'd MMMM yyyy', { locale: nl })}
+                Datum: {format(new Date(isInvoice ? (workOrder.approved_at || workOrder.created_at) : workOrder.created_at), 'd MMMM yyyy', { locale: nl })}
               </Text>
               <View style={[styles.statusBadge, getStatusStyle(workOrder.status)]}>
                 <Text>{getStatusText(workOrder.status)}</Text>

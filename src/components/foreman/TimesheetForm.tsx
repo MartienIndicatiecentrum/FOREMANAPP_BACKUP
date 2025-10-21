@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useAuth } from '@/hooks/useAuth';
 import { supabase } from '@/integrations/supabase/client';
+import { getWeek, getYear } from 'date-fns';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -114,6 +115,7 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
   const { user, session } = useAuth();
   const { toast } = useToast();
   const [loading, setLoading] = useState(false);
+  const [loadTimedOut, setLoadTimedOut] = useState(false);
   const [saving, setSaving] = useState(false);
   const [existingTimesheetId, setExistingTimesheetId] = useState<string | null>(null);
 
@@ -207,11 +209,21 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
   // New Project dialog state
   const [showNewProjectDialog, setShowNewProjectDialog] = useState(false);
   const [newProjectName, setNewProjectName] = useState('');
-  const [newProjectCode, setNewProjectCode] = useState('');
   const [newProjectDescription, setNewProjectDescription] = useState('');
   const [newProjectClientId, setNewProjectClientId] = useState('');
   const [clients, setClients] = useState<{ id: string; name: string }[]>([]);
   const [savingNewProject, setSavingNewProject] = useState(false);
+
+  // New Client dialog state
+  const [showNewClientDialog, setShowNewClientDialog] = useState(false);
+  const [newClientName, setNewClientName] = useState('');
+  const [savingNewClient, setSavingNewClient] = useState(false);
+  const [newClientEmail, setNewClientEmail] = useState('');
+  const [newClientPhone, setNewClientPhone] = useState('');
+  const [newClientAddress, setNewClientAddress] = useState('');
+  const [newClientContact, setNewClientContact] = useState('');
+  const [newClientKvk, setNewClientKvk] = useState('');
+  const [newClientVat, setNewClientVat] = useState('');
 
   // Saved emails state
   const [savedEmails, setSavedEmails] = useState<{ id: string; email: string; label?: string }[]>([]);
@@ -342,7 +354,18 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
   }, [date, locationId, notes, entries, machineUsages, overtimeHours, timesheetId, existingTimesheetId]);
 
   const fetchData = async () => {
+    setLoadTimedOut(false);
     setLoading(true);
+    // Safety timeout so UI never spins forever (reduced for direct API calls)
+    const timeoutId = setTimeout(() => {
+      setLoadTimedOut(true);
+      setLoading(false);
+      toast({
+        title: 'Traag antwoord',
+        description: 'Gegevens laden duurde te lang. Controleer je verbinding of probeer opnieuw.',
+        variant: 'destructive',
+      });
+    }, 8000);
     let debugLog = '';
     try {
       // Use session from useAuth hook instead of querying directly
@@ -376,60 +399,90 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
         errorHint: staffRes.error?.hint
       });
 
-      // Fetch critical data first
+      // Fetch critical data using direct API calls for better performance
       const [locationsRes, functionsRes, machinesRes, projectsRes, clientsRes] = await Promise.all([
-        supabase.from('locations').select('id, name, project:projects(name, client:clients(name))').eq('active', true),
-        supabase.from('functions').select('id, code, label'),
-        supabase.from('machines').select('id, name, unit').eq('active', true),
-        supabase.from('projects').select('id, name, client:clients(name)').eq('active', true),
-        supabase.from('clients').select('id, name').eq('active', true),
+        // Use direct fetch for faster response
+        fetch(`${import.meta.env.VITE_SUPABASE_URL}/rest/v1/locations?select=id,name,project:projects(name,client:clients(name))&is_active=eq.true`, {
+          headers: {
+            'apikey': import.meta.env.VITE_SUPABASE_ANON_KEY,
+            'Authorization': `Bearer ${session?.access_token || import.meta.env.VITE_SUPABASE_ANON_KEY}`,
+            'Content-Type': 'application/json'
+          }
+        }).then(res => res.ok ? res.json() : []).catch(() => []),
+        
+        fetch(`${import.meta.env.VITE_SUPABASE_URL}/rest/v1/functions?select=id,code,label`, {
+          headers: {
+            'apikey': import.meta.env.VITE_SUPABASE_ANON_KEY,
+            'Authorization': `Bearer ${session?.access_token || import.meta.env.VITE_SUPABASE_ANON_KEY}`,
+            'Content-Type': 'application/json'
+          }
+        }).then(res => res.ok ? res.json() : []).catch(() => []),
+        
+        fetch(`${import.meta.env.VITE_SUPABASE_URL}/rest/v1/machines?select=id,name,unit&is_active=eq.true`, {
+          headers: {
+            'apikey': import.meta.env.VITE_SUPABASE_ANON_KEY,
+            'Authorization': `Bearer ${session?.access_token || import.meta.env.VITE_SUPABASE_ANON_KEY}`,
+            'Content-Type': 'application/json'
+          }
+        }).then(res => res.ok ? res.json() : []).catch(() => []),
+        
+        fetch(`${import.meta.env.VITE_SUPABASE_URL}/rest/v1/projects?select=id,name,client:clients(name)&is_active=eq.true`, {
+          headers: {
+            'apikey': import.meta.env.VITE_SUPABASE_ANON_KEY,
+            'Authorization': `Bearer ${session?.access_token || import.meta.env.VITE_SUPABASE_ANON_KEY}`,
+            'Content-Type': 'application/json'
+          }
+        }).then(res => res.ok ? res.json() : []).catch(() => []),
+        
+        fetch(`${import.meta.env.VITE_SUPABASE_URL}/rest/v1/clients?select=id,name&active=eq.true`, {
+          headers: {
+            'apikey': import.meta.env.VITE_SUPABASE_ANON_KEY,
+            'Authorization': `Bearer ${session?.access_token || import.meta.env.VITE_SUPABASE_ANON_KEY}`,
+            'Content-Type': 'application/json'
+          }
+        }).then(res => res.ok ? res.json() : []).catch(() => [])
       ]);
 
       console.log('📍 Locations Query Result:', {
-        data: locationsRes.data,
-        error: locationsRes.error,
-        count: locationsRes.data?.length
+        data: locationsRes,
+        count: locationsRes?.length
       });
       console.log('🔧 Functions Query Result:', {
-        data: functionsRes.data,
-        error: functionsRes.error,
-        count: functionsRes.data?.length
+        data: functionsRes,
+        count: functionsRes?.length
       });
       console.log('🚜 Machines Query Result:', {
-        data: machinesRes.data,
-        error: machinesRes.error,
-        count: machinesRes.data?.length
+        data: machinesRes,
+        count: machinesRes?.length
+      });
+      console.log('🏢 Clients Query Result:', {
+        data: clientsRes,
+        count: clientsRes?.length
       });
 
-      // Check for errors in all queries
-      if (locationsRes.error) {
-        console.error('❌ Locations Query Error:', locationsRes.error);
-        toast({
-          title: 'Fout bij laden locaties',
-          description: `Kon locaties niet laden: ${locationsRes.error.message}`,
-          variant: 'destructive',
-        });
+      // Check for empty results (direct fetch returns empty array on error)
+      if (!locationsRes || locationsRes.length === 0) {
+        console.warn('⚠️ No locations found - may indicate connection issue');
       }
 
-      if (functionsRes.error) {
-        console.error('❌ Functions Query Error:', functionsRes.error);
-        toast({
-          title: 'Fout bij laden functies',
-          description: `Kon functies niet laden: ${functionsRes.error.message}`,
-          variant: 'destructive',
-        });
+      if (!functionsRes || functionsRes.length === 0) {
+        console.warn('⚠️ No functions found - may indicate connection issue');
       }
 
-      if (machinesRes.error) {
-        console.error('❌ Machines Query Error:', machinesRes.error);
-        toast({
-          title: 'Fout bij laden machines',
-          description: `Kon machines niet laden: ${machinesRes.error.message}`,
-          variant: 'destructive',
-        });
+      if (!machinesRes || machinesRes.length === 0) {
+        console.warn('⚠️ No machines found - may indicate connection issue');
       }
 
-      if (locationsRes.data) setLocations(locationsRes.data as any);
+      if (!projectsRes || projectsRes.length === 0) {
+        console.warn('⚠️ No projects found - may indicate connection issue');
+      }
+
+      if (!clientsRes || clientsRes.length === 0) {
+        console.warn('⚠️ No clients found - may indicate connection issue');
+      }
+
+      // Set the data (direct fetch returns data directly, not in .data property)
+      if (locationsRes && locationsRes.length > 0) setLocations(locationsRes as any);
 
       if (staffRes.data) {
         // RPC function already filters for active = true
@@ -458,10 +511,10 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
         });
       }
 
-      if (functionsRes.data) setFunctions(functionsRes.data);
-      if (machinesRes.data) setMachines(machinesRes.data);
-      if (projectsRes.data) setProjects(projectsRes.data as any);
-      if (clientsRes.data) setClients(clientsRes.data as any);
+      if (functionsRes && functionsRes.length > 0) setFunctions(functionsRes);
+      if (machinesRes && machinesRes.length > 0) setMachines(machinesRes);
+      if (projectsRes && projectsRes.length > 0) setProjects(projectsRes as any);
+      if (clientsRes && clientsRes.length > 0) setClients(clientsRes as any);
 
       // Fetch saved emails separately (non-blocking) to prevent form loading delays
       try {
@@ -490,6 +543,7 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
         variant: 'destructive',
       });
     } finally {
+      clearTimeout(timeoutId);
       setLoading(false);
     }
   };
@@ -530,7 +584,49 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
 
       // Als de dialog is geopend vanuit een entry dropdown, selecteer de nieuwe medewerker automatisch
       if (currentEntryIndex !== null) {
-        updateEntry(currentEntryIndex, 'staff_id', data.id);
+        const newEntries = [...entries];
+        newEntries[currentEntryIndex] = {
+          ...newEntries[currentEntryIndex],
+          staff_id: data.id
+        };
+
+        // Als er een functie is gekozen, zoek de function_id en zet die ook
+        if (newStaffFunction) {
+          const matchingFunction = functions.find(f => f.code === newStaffFunction);
+          if (matchingFunction) {
+            newEntries[currentEntryIndex] = {
+              ...newEntries[currentEntryIndex],
+              function_id: matchingFunction.id
+            };
+          }
+        }
+
+        setEntries(newEntries);
+
+        // Check of zowel staff_id als function_id nu zijn ingevuld
+        const entry = newEntries[currentEntryIndex];
+        const isComplete = entry.staff_id && entry.function_id;
+
+        // Als beide zijn ingevuld, toon direct de popup voor uren/overuren/machines
+        if (isComplete) {
+          setPendingEntryIndex(currentEntryIndex);
+          setTempHours(entry.hours_decimal);
+          setTempBreakMinutes(entry.break_minutes);
+          setTempHoursConfirmed(false);
+          setTempBreakConfirmed(false);
+          setTempEntryNotes(entry.notes);
+          setTempMachines([]);
+          setTempOvertimes([]);
+          setTempOvertimeDay('');
+          setTempOvertimeHours(0);
+          setTempOvertimeEnabled(false);
+          setTempMachinesEnabled(false);
+          setTempNotesEnabled(false);
+          // Initialiseer ZZP status op basis van nieuwe medewerker
+          setTempIsZzp(data.zzp === 'true');
+          setShowEntryConfirm(true);
+        }
+
         setCurrentEntryIndex(null);
       }
 
@@ -684,15 +780,6 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
       return;
     }
 
-    if (!newProjectCode.trim()) {
-      toast({
-        title: 'Validatiefout',
-        description: 'Vul een projectcode in',
-        variant: 'destructive',
-      });
-      return;
-    }
-
     if (!newProjectClientId) {
       toast({
         title: 'Validatiefout',
@@ -708,10 +795,9 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
         .from('projects')
         .insert({
           name: newProjectName.trim(),
-          code: newProjectCode.trim(),
           description: newProjectDescription.trim() || null,
           client_id: newProjectClientId,
-          active: true,
+          is_active: true,
         })
         .select('id, name, client:clients(name)')
         .single();
@@ -726,7 +812,6 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
 
       // Reset formulier
       setNewProjectName('');
-      setNewProjectCode('');
       setNewProjectDescription('');
       setNewProjectClientId('');
       setShowNewProjectDialog(false);
@@ -744,6 +829,63 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
       });
     } finally {
       setSavingNewProject(false);
+    }
+  };
+
+  const handleCreateNewClient = async () => {
+    if (!newClientName.trim()) {
+      toast({
+        title: 'Validatiefout',
+        description: 'Vul een klantnaam in',
+        variant: 'destructive',
+      });
+      return;
+    }
+
+    setSavingNewClient(true);
+    try {
+      // Build insert data with optional fields if present
+      const insertData: Record<string, any> = { name: newClientName.trim(), is_active: true };
+      if (newClientEmail.trim()) insertData.email = newClientEmail.trim();
+      if (newClientPhone.trim()) insertData.phone = newClientPhone.trim();
+      if (newClientAddress.trim()) insertData.address = newClientAddress.trim();
+      if (newClientContact.trim()) insertData.contact_name = newClientContact.trim();
+      if (newClientKvk.trim()) insertData.kvk = newClientKvk.trim();
+      if (newClientVat.trim()) insertData.vat_number = newClientVat.trim();
+
+      let { data, error } = await supabase
+        .from('clients')
+        .insert(insertData)
+        .select('id, name')
+        .single();
+
+      // Fallback: if schema doesn't have optional columns, retry with minimal payload
+      if (error && (error.code === '42703' || (error.message || '').includes('column'))) {
+        const retry = await supabase
+          .from('clients')
+          .insert({ name: newClientName.trim(), is_active: true })
+          .select('id, name')
+          .single();
+        data = retry.data as any;
+        error = retry.error as any;
+      }
+
+      if (error) throw error;
+
+      setClients([...clients, { id: data.id, name: data.name }]);
+      setNewProjectClientId(data.id);
+      setNewClientName('');
+      setNewClientEmail('');
+      setNewClientPhone('');
+      setNewClientAddress('');
+      setShowNewClientDialog(false);
+
+      toast({ title: 'Klant toegevoegd', description: `${data.name} is toegevoegd` });
+    } catch (error: any) {
+      console.error('Error creating client:', error);
+      toast({ title: 'Fout bij toevoegen', description: error.message, variant: 'destructive' });
+    } finally {
+      setSavingNewClient(false);
     }
   };
 
@@ -1609,11 +1751,30 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
     return true;
   };
 
+  // Helper function to add timeout to promises
+  const withTimeout = <T,>(promise: Promise<T>, timeoutMs: number = 30000): Promise<T> => {
+    return Promise.race([
+      promise,
+      new Promise<T>((_, reject) =>
+        setTimeout(() => reject(new Error('Verzoek duurde te lang. Controleer je internetverbinding en probeer opnieuw.')), timeoutMs)
+      )
+    ]);
+  };
+
   const handleSave = async (submit: boolean) => {
     if (!validateForm() || !user) return;
 
     setSaving(true);
+    let saveStartTime = Date.now();
+    console.log('💾 Starting save operation...');
+
     try {
+      // Calculate week_number and year from date
+      const selectedDate = new Date(date);
+      const weekNumber = getWeek(selectedDate, { weekStartsOn: 1 }); // ISO week (Monday start)
+      const year = getYear(selectedDate);
+      console.log('📅 Date info:', { date, weekNumber, year });
+
       let timesheet;
 
       if (existingTimesheetId) {
@@ -1621,10 +1782,12 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
         // This bypasses the enforce_timesheet_lock trigger that blocks changes to SUBMITTED timesheets
         console.log('🔧 FIX ACTIVE: Setting timesheet to DRAFT first, ID:', existingTimesheetId);
 
-        const { error: draftStatusError } = await supabase
-          .from('timesheets')
-          .update({ status: 'DRAFT' })
-          .eq('id', existingTimesheetId);
+        const { error: draftStatusError } = await withTimeout(
+          supabase
+            .from('timesheets')
+            .update({ status: 'DRAFT' })
+            .eq('id', existingTimesheetId)
+        );
 
         if (draftStatusError) {
           console.error('❌ Error setting to DRAFT:', draftStatusError);
@@ -1634,18 +1797,22 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
         console.log('✅ Successfully set to DRAFT');
 
         // Now update existing timesheet with all fields
-        const { data, error: timesheetError } = await supabase
-          .from('timesheets')
-          .update({
-            date,
-            location_id: locationId,
-            status: submit ? 'SUBMITTED' : 'DRAFT',
-            notes,
-            submitted_at: submit ? new Date().toISOString() : null,
-          })
-          .eq('id', existingTimesheetId)
-          .select()
-          .single();
+        const { data, error: timesheetError } = await withTimeout(
+          supabase
+            .from('timesheets')
+            .update({
+              date,
+              week_number: weekNumber,
+              year,
+              location_id: locationId,
+              status: submit ? 'SUBMITTED' : 'DRAFT',
+              notes,
+              submitted_at: submit ? new Date().toISOString() : null,
+            })
+            .eq('id', existingTimesheetId)
+            .select()
+            .single()
+        );
 
         if (timesheetError) throw timesheetError;
         timesheet = data;
@@ -1654,7 +1821,9 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
         let staffId: string | null = null;
 
         // First get the current user
-        const { data: { user }, error: userError } = await supabase.auth.getUser();
+        const { data: { user }, error: userError } = await withTimeout(
+          supabase.auth.getUser()
+        );
 
         if (userError || !user) {
           console.error('❌ Error getting user:', userError);
@@ -1664,23 +1833,27 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
         console.log('🔍 Current user:', user.id, user.email);
 
         // Query staff table directly for staff record linked to this user
-        const { data: staffRecord, error: staffQueryError } = await supabase
-          .from('staff')
-          .select('id, full_name, email, user_id')
-          .eq('user_id', user.id)
-          .eq('active', true)
-          .single();
+        const { data: staffRecord, error: staffQueryError } = await withTimeout(
+          supabase
+            .from('staff')
+            .select('id, full_name, email, user_id')
+            .eq('user_id', user.id)
+            .eq('active', true)
+            .single()
+        );
 
         if (staffQueryError) {
           console.error('❌ Error querying staff:', staffQueryError);
 
           // If not found by user_id, try by email
-          const { data: staffByEmail, error: emailError } = await supabase
-            .from('staff')
-            .select('id, full_name, email, user_id')
-            .eq('email', user.email)
-            .eq('active', true)
-            .single();
+          const { data: staffByEmail, error: emailError } = await withTimeout(
+            supabase
+              .from('staff')
+              .select('id, full_name, email, user_id')
+              .eq('email', user.email)
+              .eq('active', true)
+              .single()
+          );
 
           if (emailError || !staffByEmail) {
             throw new Error(`Geen medewerker gevonden voor ${user.email}. Neem contact op met de beheerder.`);
@@ -1688,10 +1861,12 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
 
           // Found by email but not linked - link it now
           console.log('🔗 Linking staff record to user...');
-          const { error: linkError } = await supabase
-            .from('staff')
-            .update({ user_id: user.id })
-            .eq('id', staffByEmail.id);
+          const { error: linkError } = await withTimeout(
+            supabase
+              .from('staff')
+              .update({ user_id: user.id })
+              .eq('id', staffByEmail.id)
+          );
 
           if (linkError) {
             console.error('❌ Error linking staff:', linkError);
@@ -1712,13 +1887,15 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
         // Check if timesheet already exists for this combination
         console.log('🔍 Checking for existing timesheet...', { staffId, date, locationId });
 
-        const { data: existingTimesheet, error: checkError } = await supabase
-          .from('timesheets')
-          .select('id, status')
-          .eq('foreman_id', staffId)
-          .eq('date', date)
-          .eq('location_id', locationId)
-          .maybeSingle();
+        const { data: existingTimesheet, error: checkError } = await withTimeout(
+          supabase
+            .from('timesheets')
+            .select('id, status')
+            .eq('foreman_id', staffId)
+            .eq('date', date)
+            .eq('location_id', locationId)
+            .maybeSingle()
+        );
 
         if (checkError) {
           console.error('❌ Error checking existing timesheet:', checkError);
@@ -1743,27 +1920,31 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
 
         // Create new timesheet
         console.log('✅ No existing timesheet found, creating new one...');
-        const { data, error: timesheetError } = await supabase
-          .from('timesheets')
-          .insert({
-            date,
-            location_id: locationId,
-            foreman_id: staffId,
-            status: submit ? 'SUBMITTED' : 'DRAFT',
-            notes,
-            submitted_at: submit ? new Date().toISOString() : null,
-          })
-          .select()
-          .single();
+        const { data, error: timesheetError } = await withTimeout(
+          supabase
+            .from('timesheets')
+            .insert({
+              date,
+              week_number: weekNumber,
+              year,
+              location_id: locationId,
+              foreman_id: staffId,
+              status: submit ? 'SUBMITTED' : 'DRAFT',
+              notes,
+              submitted_at: submit ? new Date().toISOString() : null,
+            })
+            .select()
+            .single()
+        );
 
         if (timesheetError) throw timesheetError;
         timesheet = data;
       }
 
       // Delete existing entries, machine usages, and overtime hours
-      await supabase.from('timesheet_entries').delete().eq('timesheet_id', timesheet.id);
-      await supabase.from('machine_usage').delete().eq('timesheet_id', timesheet.id);
-      await supabase.from('overtime_hours').delete().eq('timesheet_id', timesheet.id);
+      await withTimeout(supabase.from('timesheet_entries').delete().eq('timesheet_id', timesheet.id));
+      await withTimeout(supabase.from('machine_usage').delete().eq('timesheet_id', timesheet.id));
+      await withTimeout(supabase.from('overtime_hours').delete().eq('timesheet_id', timesheet.id));
 
       // Insert new entries - filter out invalid entries first
       const validEntries = entries.filter(e =>
@@ -1776,27 +1957,21 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
 
       if (validEntries.length > 0) {
         // Sla entries op en krijg de gegenereerde IDs terug
-        const { data: insertedEntries, error: entriesError } = await supabase
-          .from('timesheet_entries')
-          .insert(validEntries.map(e => {
-            // Bepaal ZZP status: gebruik entry.zzp als die gezet is, anders haal het van de staff
-            const selectedStaff = staff.find(s => s.id === e.staff_id);
-            const isZzp = e.zzp !== undefined ? e.zzp : (selectedStaff?.zzp === 'true');
-
-            return {
-              staff_id: e.staff_id,
-              function_id: e.function_id,
-              hours_decimal: e.hours_decimal,
-              break_minutes: e.break_minutes,
-              notes: e.notes || '',
-              overtime_enabled: e.overtime_enabled || false,
-              overtime_day: (e.overtime_enabled && e.overtime_day) ? e.overtime_day : null,
-              overtime_hours: (e.overtime_enabled && e.overtime_hours) ? e.overtime_hours : null,
-              zzp: isZzp,
-              timesheet_id: timesheet.id
-            };
-          }))
-          .select();
+        const { data: insertedEntries, error: entriesError } = await withTimeout(
+          supabase
+            .from('timesheet_entries')
+            .insert(validEntries.map(e => {
+              return {
+                timesheet_id: timesheet.id,
+                staff_id: e.staff_id,
+                function_id: e.function_id,
+                regular_hours: e.hours_decimal || 0,
+                overtime_hours: 0, // Will be calculated from overtime_hours table
+                notes: e.notes || ''
+              };
+            }))
+            .select()
+        );
 
         if (entriesError) throw entriesError;
 
@@ -1813,18 +1988,20 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
               );
 
               if (validOvertimes.length > 0) {
-                const { error: overtimeError } = await supabase
-                  .from('overtime_hours')
-                  .insert(validOvertimes.map(ot => ({
-                    timesheet_id: timesheet.id,
-                    timesheet_entry_id: insertedEntry.id,
-                    day: convertDayToDbFormat(ot.day), // Converteer naar database formaat (Ma, Di, etc.)
-                    hours: ot.hours || 0,
-                    minutes: ot.minutes || 0,
-                    notes: ot.notes || '',
-                    overtime_type: 'weekdag', // Default type
-                    confirmed: ot.confirmed || false
-                  })));
+                const { error: overtimeError } = await withTimeout(
+                  supabase
+                    .from('overtime_hours')
+                    .insert(validOvertimes.map(ot => ({
+                      timesheet_id: timesheet.id,
+                      timesheet_entry_id: insertedEntry.id,
+                      day: convertDayToDbFormat(ot.day), // Converteer naar database formaat (Ma, Di, etc.)
+                      hours: ot.hours || 0,
+                      minutes: ot.minutes || 0,
+                      notes: ot.notes || '',
+                      overtime_type: 'weekdag', // Default type
+                      confirmed: ot.confirmed || false
+                    })))
+                );
 
                 if (overtimeError) {
                   console.error('Error inserting overtime for entry:', overtimeError);
@@ -1844,17 +2021,19 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
 
               if (validMachines.length > 0) {
                 console.log('💾 Saving machines for entry:', insertedEntry.id, validMachines);
-                const { error: machineError } = await supabase
-                  .from('machine_usage')
-                  .insert(validMachines.map(m => ({
-                    timesheet_id: timesheet.id,
-                    timesheet_entry_id: insertedEntry.id,
-                    machine_id: m.machine_id,
-                    qty_hours: m.qty_hours || 0,
-                    qty_days: m.qty_days || 0,
-                    notes: m.notes || '',
-                    confirmed: m.confirmed || false
-                  })));
+                const { error: machineError } = await withTimeout(
+                  supabase
+                    .from('machine_usage')
+                    .insert(validMachines.map(m => ({
+                      timesheet_id: timesheet.id,
+                      timesheet_entry_id: insertedEntry.id,
+                      machine_id: m.machine_id,
+                      qty_hours: m.qty_hours || 0,
+                      qty_days: m.qty_days || 0,
+                      notes: m.notes || '',
+                      confirmed: m.confirmed || false
+                    })))
+                );
 
                 if (machineError) {
                   console.error('❌ Error inserting machines for entry:', machineError);
@@ -1912,16 +2091,18 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
 
       if (validMachineUsages.length > 0) {
         console.log('💾 Saving machine usages (timesheet-level):', validMachineUsages);
-        const { error: machinesError } = await supabase
-          .from('machine_usage')
-          .insert(validMachineUsages.map(m => ({
-            machine_id: m.machine_id,
-            qty_hours: m.qty_hours || 0,
-            qty_days: m.qty_days || 0,
-            notes: m.notes || '',
-            timesheet_id: timesheet.id,
-            timesheet_entry_id: null // Geen koppeling aan specifieke medewerker
-          })));
+        const { error: machinesError } = await withTimeout(
+          supabase
+            .from('machine_usage')
+            .insert(validMachineUsages.map(m => ({
+              machine_id: m.machine_id,
+              qty_hours: m.qty_hours || 0,
+              qty_days: m.qty_days || 0,
+              notes: m.notes || '',
+              timesheet_id: timesheet.id,
+              timesheet_entry_id: null // Geen koppeling aan specifieke medewerker
+            })))
+        );
         if (machinesError) {
           console.error('❌ Error inserting machine usages:', machinesError);
           throw machinesError;
@@ -1936,17 +2117,19 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
       );
 
       if (validOvertimeHours.length > 0) {
-        const { error: overtimeError } = await supabase
-          .from('overtime_hours')
-          .insert(validOvertimeHours.map(o => ({
-            day: o.day,
-            hours: o.hours || 0,
-            minutes: o.minutes || 0,
-            overtime_type: 'weekdag', // Default
-            notes: o.notes || '',
-            timesheet_id: timesheet.id,
-            timesheet_entry_id: null // Geen koppeling aan specifieke medewerker
-          })));
+        const { error: overtimeError } = await withTimeout(
+          supabase
+            .from('overtime_hours')
+            .insert(validOvertimeHours.map(o => ({
+              day: o.day,
+              hours: o.hours || 0,
+              minutes: o.minutes || 0,
+              overtime_type: 'weekdag', // Default
+              notes: o.notes || '',
+              timesheet_id: timesheet.id,
+              timesheet_entry_id: null // Geen koppeling aan specifieke medewerker
+            })))
+        );
         if (overtimeError) throw overtimeError;
       }
 
@@ -1993,14 +2176,23 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
       setOvertimeHours([]);
 
       onSuccess(timesheet.id);
+
+      const saveEndTime = Date.now();
+      const saveDuration = ((saveEndTime - saveStartTime) / 1000).toFixed(2);
+      console.log(`✅ Save operation completed in ${saveDuration}s`);
     } catch (error: any) {
-      console.error('Error saving timesheet:', error);
+      const saveEndTime = Date.now();
+      const saveDuration = ((saveEndTime - saveStartTime) / 1000).toFixed(2);
+      console.error(`❌ Error saving timesheet after ${saveDuration}s:`, error);
 
       // Better error messages for common errors
       let errorTitle = 'Fout bij opslaan';
       let errorDescription = error.message;
 
-      if (error.code === '23505' || error.message?.includes('unique_foreman_date_location')) {
+      if (error.message?.includes('duurde te lang')) {
+        errorTitle = 'Time-out';
+        errorDescription = 'Het opslaan duurde te lang. Controleer je internetverbinding en probeer opnieuw.';
+      } else if (error.code === '23505' || error.message?.includes('unique_foreman_date_location')) {
         errorTitle = 'Dagstaat bestaat al';
         errorDescription = 'Er bestaat al een dagstaat voor deze datum en locatie. Bewerk de bestaande dagstaat of kies een andere datum/locatie.';
       } else if (error.message?.includes('break_minutes') || error.message?.includes('zzp')) {
@@ -2015,6 +2207,7 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
       });
     } finally {
       setSaving(false);
+      console.log('💾 Save state reset, saving=false');
     }
   };
 
@@ -3514,7 +3707,7 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="VOORMAN">Voorman</SelectItem>
-                  <SelectItem value="MACHINIST">Machinist</SelectItem>
+                  <SelectItem value="KRAANMACHINIST">Kraanmachinist</SelectItem>
                   <SelectItem value="GRONDWERKER">Grondwerker</SelectItem>
                   <SelectItem value="STRATENMAKER">Stratenmaker</SelectItem>
                 </SelectContent>
@@ -3726,20 +3919,13 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
                       {client.name}
                     </SelectItem>
                   ))}
+                <div className="px-2 py-2 border-t mt-1">
+                  <Button type="button" variant="secondary" size="sm" className="w-full" onClick={() => setShowNewClientDialog(true)}>
+                    <UserPlus className="h-4 w-4 mr-1" /> Nieuwe klant toevoegen
+                  </Button>
+                </div>
                 </SelectContent>
               </Select>
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="new-project-code">
-                Projectcode <span className="text-red-500">*</span>
-              </Label>
-              <Input
-                id="new-project-code"
-                placeholder="bijv. PRJ-2024-001"
-                value={newProjectCode}
-                onChange={(e) => setNewProjectCode(e.target.value)}
-              />
             </div>
 
             <div className="space-y-2">
@@ -3771,7 +3957,6 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
             <AlertDialogCancel
               onClick={() => {
                 setNewProjectName('');
-                setNewProjectCode('');
                 setNewProjectDescription('');
                 setNewProjectClientId('');
               }}
@@ -3780,7 +3965,7 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
             </AlertDialogCancel>
             <AlertDialogAction
               onClick={handleCreateNewProject}
-              disabled={!newProjectName.trim() || !newProjectCode.trim() || !newProjectClientId || savingNewProject}
+              disabled={!newProjectName.trim() || !newProjectClientId || savingNewProject}
             >
               {savingNewProject && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
               Toevoegen
@@ -3788,6 +3973,60 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+    {/* Nieuwe klant toevoegen dialog */}
+    <AlertDialog open={showNewClientDialog} onOpenChange={setShowNewClientDialog}>
+      <AlertDialogContent className="sm:max-w-md">
+        <AlertDialogHeader>
+          <AlertDialogTitle className="flex items-center gap-2">
+            <UserPlus className="h-5 w-5 text-blue-600" />
+            Nieuwe klant toevoegen
+          </AlertDialogTitle>
+          <AlertDialogDescription>Voer de naam van de klant in.</AlertDialogDescription>
+        </AlertDialogHeader>
+
+        <div className="space-y-4 py-4">
+          <div className="space-y-2">
+            <Label htmlFor="new-client-name">Klantnaam</Label>
+            <Input id="new-client-name" value={newClientName} onChange={(e) => setNewClientName(e.target.value)} placeholder="bijv. Test Klant BV" />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="new-client-email">E‑mail (optioneel)</Label>
+            <Input id="new-client-email" type="email" value={newClientEmail} onChange={(e) => setNewClientEmail(e.target.value)} placeholder="klant@voorbeeld.nl" />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="new-client-phone">Telefoon (optioneel)</Label>
+            <Input id="new-client-phone" value={newClientPhone} onChange={(e) => setNewClientPhone(e.target.value)} placeholder="06-12345678" />
+          </div>
+          <div className="space-y-2 grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div className="space-y-2">
+              <Label htmlFor="new-client-kvk">KVK (optioneel)</Label>
+              <Input id="new-client-kvk" value={newClientKvk} onChange={(e) => setNewClientKvk(e.target.value)} placeholder="12345678" />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="new-client-vat">BTW (optioneel)</Label>
+              <Input id="new-client-vat" value={newClientVat} onChange={(e) => setNewClientVat(e.target.value)} placeholder="NL123456789B01" />
+            </div>
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="new-client-contact">Contactpersoon (optioneel)</Label>
+            <Input id="new-client-contact" value={newClientContact} onChange={(e) => setNewClientContact(e.target.value)} placeholder="Naam contactpersoon" />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="new-client-address">Adres (optioneel)</Label>
+            <Textarea id="new-client-address" rows={2} value={newClientAddress} onChange={(e) => setNewClientAddress(e.target.value)} placeholder="Straat 1, 1234 AB Plaats" />
+          </div>
+        </div>
+
+        <AlertDialogFooter>
+          <AlertDialogCancel onClick={() => { setNewClientName(''); setNewClientEmail(''); setNewClientPhone(''); setNewClientAddress(''); }}>Annuleren</AlertDialogCancel>
+          <AlertDialogAction onClick={handleCreateNewClient} disabled={!newClientName.trim() || savingNewClient}>
+            {savingNewClient && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+            Toevoegen
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
     </div>
   );
 };

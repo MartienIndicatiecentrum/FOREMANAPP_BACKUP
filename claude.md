@@ -1,3 +1,6 @@
+
+@sessions/CLAUDE.sessions.md
+
 # CRITICAL: ARCHON-FIRST RULE - READ THIS FIRST
   BEFORE doing ANYTHING else, when you see ANY task management scenario:
   1. STOP and check if Archon MCP server is available

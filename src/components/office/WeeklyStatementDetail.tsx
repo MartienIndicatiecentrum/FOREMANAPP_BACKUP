@@ -15,6 +15,7 @@ import { Badge } from '@/components/ui/badge';
 import { useToast } from '@/hooks/use-toast';
 import { supabase } from '@/integrations/supabase/client';
 import { generateWorkOrderFromWeeklyStatement } from '@/lib/api';
+import { formatCurrency } from '@/lib/formatters';
 import {
   Loader2,
   Calendar,
@@ -409,14 +410,6 @@ const WeeklyStatementDetail = ({
       console.log('Setting approving to false');
       setApproving(false);
     }
-  };
-
-  const formatCurrency = (amount: number | null | undefined): string => {
-    if (amount === null || amount === undefined) return '€ 0,00';
-    return new Intl.NumberFormat('nl-NL', {
-      style: 'currency',
-      currency: 'EUR',
-    }).format(amount);
   };
 
   const getStatusBadge = (status: Statement['status']) => {
