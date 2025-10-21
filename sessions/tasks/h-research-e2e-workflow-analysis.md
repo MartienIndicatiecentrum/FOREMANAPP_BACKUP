@@ -1,7 +1,7 @@
 ---
 name: h-research-e2e-workflow-analysis
 branch: none
-status: pending
+status: in-progress
 created: 2025-10-21
 ---
 

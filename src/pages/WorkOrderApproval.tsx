@@ -85,22 +85,7 @@ const WorkOrderApproval = () => {
           total_including_btw,
           sent_at,
           expiry_date,
-          created_at,
-          weekly_statements!inner(
-            week_number,
-            year,
-            week_start,
-            week_end,
-            total_hours,
-            total_staff_costs,
-            total_machine_costs,
-            projects!inner(
-              name,
-              clients!inner(
-                name
-              )
-            )
-          )
+          created_at
         `)
         .eq('id', workOrderId)
         .single();
@@ -108,21 +93,81 @@ const WorkOrderApproval = () => {
       if (fetchError) throw fetchError;
       if (!data) throw new Error('Opdrachtbon niet gevonden');
 
+      // Fetch weekly statement data separately
+      let weeklyStatementData = null;
+      if (data.weekly_statement_id) {
+        const { data: wsData, error: wsError } = await supabase
+          .from('weekly_statements')
+          .select(`
+            week_number,
+            year,
+            week_start,
+            week_end,
+            total_hours,
+            total_staff_costs,
+            total_machine_costs,
+            project_id
+          `)
+          .eq('id', data.weekly_statement_id)
+          .single();
+
+        if (wsError) {
+          console.warn('Could not fetch weekly statement:', wsError);
+        } else {
+          weeklyStatementData = wsData;
+        }
+      }
+
+      // Fetch project data if we have a project_id
+      let projectData = null;
+      if (weeklyStatementData?.project_id) {
+        const { data: pData, error: pError } = await supabase
+          .from('projects')
+          .select(`
+            name,
+            client_id
+          `)
+          .eq('id', weeklyStatementData.project_id)
+          .single();
+
+        if (pError) {
+          console.warn('Could not fetch project:', pError);
+        } else {
+          projectData = pData;
+        }
+      }
+
+      // Fetch client data if we have a client_id
+      let clientData = null;
+      if (projectData?.client_id) {
+        const { data: cData, error: cError } = await supabase
+          .from('clients')
+          .select('name')
+          .eq('id', projectData.client_id)
+          .single();
+
+        if (cError) {
+          console.warn('Could not fetch client:', cError);
+        } else {
+          clientData = cData;
+        }
+      }
+
       // Transform the nested data
       const transformedData: WorkOrderData = {
         ...data,
         weekly_statement: {
-          week_number: (data.weekly_statements as any)?.week_number,
-          year: (data.weekly_statements as any)?.year,
-          week_start: (data.weekly_statements as any)?.week_start,
-          week_end: (data.weekly_statements as any)?.week_end,
-          total_hours: (data.weekly_statements as any)?.total_hours,
-          total_staff_costs: (data.weekly_statements as any)?.total_staff_costs,
-          total_machine_costs: (data.weekly_statements as any)?.total_machine_costs,
+          week_number: weeklyStatementData?.week_number || 0,
+          year: weeklyStatementData?.year || 2024,
+          week_start: weeklyStatementData?.week_start || '2024-01-01',
+          week_end: weeklyStatementData?.week_end || '2024-01-07',
+          total_hours: weeklyStatementData?.total_hours || 0,
+          total_staff_costs: weeklyStatementData?.total_staff_costs || 0,
+          total_machine_costs: weeklyStatementData?.total_machine_costs || 0,
           project: {
-            name: (data.weekly_statements as any)?.projects?.name || 'Onbekend',
+            name: projectData?.name || 'Onbekend',
             client: {
-              name: (data.weekly_statements as any)?.projects?.clients?.name || 'Onbekend',
+              name: clientData?.name || 'Onbekend',
             },
           },
         },

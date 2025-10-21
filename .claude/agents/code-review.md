@@ -81,50 +81,93 @@ If you identify a potential performance issue, consider the actual risk. If the 
    - Does it handle errors?
    - Is it consistent with existing code?
 
+### Codebase-Specific Configuration
+
+**Project**: VoormanApp - Construction Management SaaS
+**Stack**: React 18 + TypeScript 5.8 + Supabase + Tailwind CSS + shadcn/ui
+**Threat Profile**: Commercial public-facing service with three untrusted user groups
+
+**User Groups & Risk Levels:**
+1. **Foremen (Voorman)** - HIGH RISK: Public users, limited tech experience
+2. **Office Staff (Kantoor)** - MEDIUM RISK: More trusted, experienced users
+3. **Clients (Klantportal)** - MEDIUM-HIGH RISK: Variable experience, untrusted
+
+**Critical Security Focus:**
+- **Data Isolation**: Multi-client data must NEVER leak between clients
+- **RLS Enforcement**: ALL database queries must respect Row Level Security
+- **Role Hierarchy**: ADMIN > OFFICE > FOREMAN > CLIENT (verify privilege escalation prevention)
+- **Input Validation**: Especially for low-tech foreman users
+- **Financial Data**: Invoice/cost calculations must be secure and auditable
+
+**Stack-Specific Patterns:**
+```typescript
+// Component structure: hooks first, handlers, render
+// Naming: camelCase vars, PascalCase components, UPPER_SNAKE constants
+// Error handling: try-catch + toast notifications (no alerts)
+// State: Context for global, local state for UI
+// Database: Supabase client with RLS, never string concatenation
+// Styling: Tailwind with cn() utility, shadcn conventions
+```
+
 ### Review Checklist
 
 #### 🔴 Critical (Blocks Deployment)
 **Security vulnerabilities:**
-- Exposed secrets/credentials
-- Input sanitization/validation
-- Missing authentication/authorization checks
-- Injection vulnerabilities (SQL, command, etc.)
+- Exposed secrets/credentials (check VITE_ env vars - only public keys allowed)
+- Input sanitization/validation (CRITICAL for foreman portal - assume user mistakes)
+- Missing authentication/authorization checks (verify role-based access)
+- Injection vulnerabilities (SQL via string concat, XSS via dangerouslySetInnerHTML)
+- **RLS bypasses**: Any query without proper client_id/role filtering
+- **Cross-client data leakage**: SELECT * without RLS, shared resources between clients
+- **Privilege escalation**: OFFICE role accessing ADMIN functions, FOREMAN modifying locked timesheets
 - Path traversal risks
 - Cross-site scripting (XSS)
-- CORS/CSRF issues
+- CORS/CSRF issues (verify Supabase handles CSRF)
+- **SECURITY DEFINER functions**: Must validate inputs and check permissions
+- **Session security**: Verify logout clears localStorage, session timeouts work
+- **Rate limiting**: Server-side rate limiting for public endpoints (client-side exists but insufficient)
 
 **Correctness Issues:**
-- Logic errors that produce wrong results
-- Missing error handling that causes crashes
-- Race conditions
+- Logic errors that produce wrong results (especially financial calculations)
+- Missing error handling that causes crashes (foreman users will trigger edge cases)
+- Race conditions (multi-user editing scenarios)
 - Data corruption risks
 - Broken API contracts
 - Infinite loops or recursion
+- **Multi-client access bugs**: Wrong client_id in queries, missing client access checks
+- **Role priority bugs**: Multi-role users not handled correctly (ADMIN > OFFICE > FOREMAN > CLIENT)
 
-Data integrity:
-- Missing error handling
+**Data integrity:**
+- Missing error handling (async operations must have try-catch + toast)
 - Uncaught exceptions
-- Data corruption risks
+- Data corruption risks (financial data, approval chains)
 - Broken pattern usage/re-use
+- **Audit trail gaps**: Financial operations must be logged
 
 #### 🟡 Warning (Should Address)
 **Reliability Issues:**
-- Unhandled edge cases
+- Unhandled edge cases (foreman users WILL find edge cases)
 - Resource leaks (memory, file handles, connections)
-- Missing timeout handling
-- Inadequate logging for debugging
+- Missing timeout handling (all async ops should have 5-30s timeouts)
+- Inadequate logging for debugging (use console.error/warn, never console.log)
 - Missing rollback/recovery logic
+- **Accessibility issues**: WCAG AA violations, missing ARIA labels, poor keyboard nav
+- **UX confusion**: Complex UI for low-tech foreman users
 
 **Performance Issues:**
-- Database queries in loops (N+1)
+- Database queries in loops (N+1) - project uses batch queries
 - Unbounded memory growth
 - Blocking I/O where async is expected
 - Missing database indexes for queries
+- **Large bundle sizes**: Lazy loading missing for heavy components
+- **Unnecessary re-renders**: Missing React.memo, useMemo, useCallback
 
 **Inconsistency Issues:**
-- Deviates from established project patterns
-- Different error handling than rest of codebase
-- Inconsistent data validation approaches
+- Deviates from established project patterns (see codebase config above)
+- Different error handling than rest of codebase (should use toast, not alerts)
+- Inconsistent data validation approaches (should use Zod + React Hook Form)
+- **Type safety**: Using `any` instead of proper types (project has noImplicitAny: false but prefer explicit types)
+- **Import organization**: Not following React → third-party → local pattern
 
 #### 🟢 Suggestion (Consider)
 - Alternative approaches used elsewhere in codebase
