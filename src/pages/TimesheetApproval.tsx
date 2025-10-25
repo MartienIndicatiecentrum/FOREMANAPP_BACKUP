@@ -134,11 +134,27 @@ const calculateMachineCost = (machineUsage: MachineUsage[]): number => {
     const hourlyRate = rateCard?.rate_hour || rateCard?.rate || 50; // Fallback to €50/hour
     const dailyRate = rateCard?.rate_day || rateCard?.rate || 400;  // Fallback to €400/day
 
-    if (machine.machines.unit === 'HOUR') {
-      return total + (machine.qty_hours * hourlyRate);
-    } else {
-      return total + (machine.qty_days * dailyRate);
+    // Calculate cost based on what data is available
+    let cost = 0;
+    
+    if (machine.qty_hours > 0) {
+      // If hours are specified, use hourly rate
+      cost += machine.qty_hours * hourlyRate;
     }
+    
+    if (machine.qty_days > 0) {
+      // If days are specified, use daily rate
+      cost += machine.qty_days * dailyRate;
+    }
+    
+    // If machine unit is DAY but only hours are provided, convert hours to days
+    if (machine.machines.unit === 'DAY' && machine.qty_hours > 0 && machine.qty_days === 0) {
+      // Convert hours to days (assuming 8 hours per day) and use daily rate
+      const daysFromHours = machine.qty_hours / 8;
+      cost = daysFromHours * dailyRate;
+    }
+    
+    return total + cost;
   }, 0);
 };
 
@@ -758,20 +774,35 @@ const TimesheetApproval = () => {
                             const hourlyRate = rateCard?.rate_hour || rateCard?.rate || 50;
                             const dailyRate = rateCard?.rate_day || rateCard?.rate || 400;
 
-                            const cost = machine.machines.unit === 'HOUR'
-                              ? machine.qty_hours * hourlyRate
-                              : machine.qty_days * dailyRate;
-
-                            const rateDisplay = machine.machines.unit === 'HOUR'
-                              ? `€${hourlyRate.toFixed(2)}/u`
-                              : `€${dailyRate.toFixed(2)}/dag`;
+                            // Calculate cost and determine display logic
+                            let cost = 0;
+                            let displayText = '';
+                            
+                            if (machine.qty_hours > 0 && machine.qty_days > 0) {
+                              // Both hours and days specified
+                              const hoursCost = machine.qty_hours * hourlyRate;
+                              const daysCost = machine.qty_days * dailyRate;
+                              cost = hoursCost + daysCost;
+                              displayText = `${machine.qty_hours.toFixed(2)}u × €${hourlyRate.toFixed(2)}/u + ${machine.qty_days.toFixed(2)}d × €${dailyRate.toFixed(2)}/dag`;
+                            } else if (machine.qty_hours > 0) {
+                              if (machine.machines.unit === 'DAY') {
+                                // Convert hours to days for display
+                                const daysFromHours = machine.qty_hours / 8;
+                                cost = daysFromHours * dailyRate;
+                                displayText = `${machine.qty_hours.toFixed(2)}u (${daysFromHours.toFixed(2)}d) × €${dailyRate.toFixed(2)}/dag`;
+                              } else {
+                                cost = machine.qty_hours * hourlyRate;
+                                displayText = `${machine.qty_hours.toFixed(2)}u × €${hourlyRate.toFixed(2)}/u`;
+                              }
+                            } else if (machine.qty_days > 0) {
+                              cost = machine.qty_days * dailyRate;
+                              displayText = `${machine.qty_days.toFixed(2)}d × €${dailyRate.toFixed(2)}/dag`;
+                            }
 
                             return (
                               <div key={machine.id} className="flex justify-between items-center">
                                 <span className="text-muted-foreground">
-                                  {machine.machines.name}: {machine.machines.unit === 'HOUR'
-                                    ? `${machine.qty_hours.toFixed(2)} uur × ${rateDisplay}`
-                                    : `${machine.qty_days.toFixed(2)} dagen × ${rateDisplay}`}
+                                  {machine.machines.name}: {displayText}
                                 </span>
                                 <span className="font-medium">€{cost.toFixed(2)}</span>
                               </div>

@@ -146,17 +146,41 @@ const WorkOrderDetail = ({ workOrderId, open, onOpenChange, onApproved, onReject
 
       if (error) throw error;
 
+      // Recalculate totals from weekly statement
+      const staffCosts = (data.weekly_statements as any)?.total_staff_costs || 0;
+      const machineCosts = (data.weekly_statements as any)?.total_machine_costs || 0;
+      const subtotal = staffCosts + machineCosts;
+      const btwPercentage = data.btw_percentage || 21;
+      
+      // ALWAYS recalculate from source data (weekly statement)
+      const totalCosts = Math.round(subtotal * 100) / 100;
+      const btwAmount = Math.round(totalCosts * (btwPercentage / 100) * 100) / 100;
+      const totalInclBtw = Math.round((totalCosts + btwAmount) * 100) / 100;
+      
+      console.log('💰 Client Work Order Calculation:', {
+        staffCosts,
+        machineCosts,
+        subtotal,
+        btwPercentage,
+        totalCosts,
+        btwAmount,
+        totalInclBtw
+      });
+
       // Transform the nested data
       const transformedData: WorkOrderData = {
         ...data,
+        total_costs: totalCosts,
+        btw_amount: btwAmount,
+        total_including_btw: totalInclBtw,
         weekly_statement: {
           week_number: (data.weekly_statements as any)?.week_number,
           year: (data.weekly_statements as any)?.year,
           week_start: (data.weekly_statements as any)?.week_start,
           week_end: (data.weekly_statements as any)?.week_end,
           total_hours: (data.weekly_statements as any)?.total_hours,
-          total_staff_costs: (data.weekly_statements as any)?.total_staff_costs,
-          total_machine_costs: (data.weekly_statements as any)?.total_machine_costs,
+          total_staff_costs: staffCosts,
+          total_machine_costs: machineCosts,
           project: {
             name: (data.weekly_statements as any)?.projects?.name || 'Onbekend',
             client: {

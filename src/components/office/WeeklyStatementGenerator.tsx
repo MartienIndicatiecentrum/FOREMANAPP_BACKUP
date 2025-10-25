@@ -419,20 +419,56 @@ const WeeklyStatementGenerator = ({ onSuccess, preFill, onClearPreFill }: Weekly
               try {
                 // Find the original timesheet to get the date
                 const originalTimesheet = timesheets.find(t => t.id === timesheet.id);
-                const { data: rates } = await supabase.rpc('get_machine_rate', {
-                  _machine_id: usage.machine_id,
-                  _project_id: projectId,
-                  _rate_date: originalTimesheet?.date,
-                });
+                
+                // Try to get machine rates from rate_cards table
+                const { data: rateCards, error: rateError } = await supabase
+                  .from('rate_cards')
+                  .select('rate_hour, rate_day')
+                  .eq('machine_id', usage.machine_id)
+                  .eq('is_active', true)
+                  .order('created_at', { ascending: false })
+                  .limit(1);
 
-                if (rates && rates.length > 0) {
-                  const rateData = rates[0];
-                  const hourCost = (usage.qty_hours || 0) * (rateData.rate_hour || 0);
-                  const dayCost = (usage.qty_days || 0) * (rateData.rate_day || 0);
-                  totalMachineCosts += hourCost + dayCost;
+                if (rateError) {
+                  console.warn('Failed to fetch rate cards for machine:', rateError);
                 }
+
+                let hourCost = 0;
+                let dayCost = 0;
+
+                if (rateCards && rateCards.length > 0) {
+                  const rateData = rateCards[0];
+                  hourCost = (usage.qty_hours || 0) * (rateData.rate_hour || 0);
+                  dayCost = (usage.qty_days || 0) * (rateData.rate_day || 0);
+                } else {
+                  // Fallback rates if no rate card found
+                  const fallbackHourRate = 50; // €50/hour
+                  const fallbackDayRate = 400; // €400/day
+                  
+                  hourCost = (usage.qty_hours || 0) * fallbackHourRate;
+                  dayCost = (usage.qty_days || 0) * fallbackDayRate;
+                }
+
+                // If machine unit is DAY but only hours are provided, convert hours to days
+                if (usage.qty_hours > 0 && usage.qty_days === 0) {
+                  // Check machine unit - if DAY, convert hours to days
+                  const { data: machineData } = await supabase
+                    .from('machines')
+                    .select('unit')
+                    .eq('id', usage.machine_id)
+                    .single();
+
+                  if (machineData?.unit === 'DAY') {
+                    const daysFromHours = usage.qty_hours / 8;
+                    const dailyRate = rateCards?.[0]?.rate_day || 400;
+                    dayCost = daysFromHours * dailyRate;
+                    hourCost = 0; // Reset hour cost since we're using day calculation
+                  }
+                }
+
+                totalMachineCosts += hourCost + dayCost;
               } catch (err) {
-                console.warn('Failed to fetch rate for machine:', err);
+                console.warn('Failed to process machine usage:', err);
               }
             }
           }

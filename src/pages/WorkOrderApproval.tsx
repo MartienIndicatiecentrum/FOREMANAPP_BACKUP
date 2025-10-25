@@ -158,16 +158,27 @@ const WorkOrderApproval = () => {
       const machineCosts = weeklyStatementData?.total_machine_costs || 0;
       const subtotal = staffCosts + machineCosts;
       const btwPercentage = data.btw_percentage || 21;
-      const btwAmount = (data.btw_amount && data.btw_amount > 0) 
-        ? data.btw_amount 
-        : subtotal * (btwPercentage / 100);
-      const totalInclBtw = (data.total_including_btw && data.total_including_btw > 0)
-        ? data.total_including_btw
-        : subtotal + btwAmount;
+      
+      // ALWAYS recalculate from source data (weekly statement)
+      // Don't use stored values that might be 0 or incorrect
+      const totalCosts = Math.round(subtotal * 100) / 100; // Round to 2 decimals
+      const btwAmount = Math.round(totalCosts * (btwPercentage / 100) * 100) / 100; // Round to 2 decimals
+      const totalInclBtw = Math.round((totalCosts + btwAmount) * 100) / 100; // Round to 2 decimals
+      
+      console.log('💰 Work Order Calculation:', {
+        staffCosts,
+        machineCosts,
+        subtotal,
+        btwPercentage,
+        totalCosts,
+        btwAmount,
+        totalInclBtw
+      });
 
       // Transform the nested data
       const transformedData: WorkOrderData = {
         ...data,
+        total_costs: totalCosts,
         btw_amount: btwAmount,
         total_including_btw: totalInclBtw,
         weekly_statement: {
@@ -423,10 +434,7 @@ const WorkOrderApproval = () => {
                 <div className="flex justify-between items-center">
                   <span className="font-medium">Subtotaal</span>
                   <span className="font-semibold">
-                    {formatCurrency(
-                      workOrder.weekly_statement.total_staff_costs + 
-                      workOrder.weekly_statement.total_machine_costs
-                    )}
+                    {formatCurrency(workOrder.total_costs)}
                   </span>
                 </div>
 
