@@ -59,3 +59,4 @@ async function checkTableStructure() {
 // Voer het script uit
 checkTableStructure();
 
+

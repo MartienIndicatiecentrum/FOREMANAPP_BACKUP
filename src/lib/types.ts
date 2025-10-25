@@ -104,7 +104,7 @@ export interface TimesheetFormData {
 export interface TimesheetEntryFormData {
   staff_id: string;
   function_id: string;
-  hours_decimal: number;
+  regular_hours: number;
   break_minutes?: number;
   notes?: string;
   overtime_enabled?: boolean;

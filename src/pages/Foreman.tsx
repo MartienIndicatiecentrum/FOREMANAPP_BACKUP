@@ -14,6 +14,7 @@ import { TestModeMenu } from '@/components/test-mode/TestModeMenu';
 import { WorkflowNavigatorToggle } from '@/components/workflow/WorkflowNavigatorToggle';
 import { PortalSwitcher } from '@/components/ui/portal-switcher';
 import { EnvDebug } from '@/components/EnvDebug';
+import { DebugPanel } from '@/components/debug/DebugPanel';
 import { safeTestModeCheck, isProduction } from '@/lib/test-mode';
 import { checkAutoNavigate } from '@/lib/workflow-navigator';
 
@@ -110,7 +111,7 @@ const Foreman = () => {
                   </span>
                 )}
               </h1>
-              <p className="text-sm text-muted-foreground">{profile?.full_name}</p>
+              <p className="text-sm text-muted-foreground">{profile?.name}</p>
             </div>
           </div>
           <div className="flex items-center gap-2">
@@ -190,6 +191,9 @@ const Foreman = () => {
           </CardContent>
         </Card>
       </main>
+
+      {/* Debug Panel - Shows data loading status */}
+      {!isProduction() && <DebugPanel />}
     </div>
   );
 };

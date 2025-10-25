@@ -103,9 +103,11 @@ export default defineConfig(({ mode }) => ({
         clientsClaim: true,
       },
       devOptions: {
-        enabled: false,
+        enabled: false, // Disable PWA in development to prevent caching issues
         type: "module",
       },
+      // Completely disable service worker registration in development
+      injectRegister: mode === 'production' ? 'auto' : null,
     }),
   ].filter(Boolean),
 

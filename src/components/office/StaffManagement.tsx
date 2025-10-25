@@ -25,7 +25,7 @@ import { Separator } from '@/components/ui/separator';
 
 interface Staff {
   id: string;
-  full_name: string;
+  name: string;
   email: string | null;
   phone: string | null;
   employee_number: string | null;
@@ -33,9 +33,6 @@ interface Staff {
   active: boolean | null;
   external: boolean | null;
   zzp: string | null;
-  zzp_company_name: string | null;
-  zzp_kvk: string | null;
-  zzp_btw: string | null;
   user_id: string | null;
   created_at: string | null;
 }
@@ -52,7 +49,7 @@ const StaffManagement = () => {
 
   // Form state
   const [formData, setFormData] = useState({
-    full_name: '',
+    name: '',
     email: '',
     phone: '',
     employee_number: '',
@@ -60,9 +57,6 @@ const StaffManagement = () => {
     active: true,
     external: false,
     zzp: '',
-    zzp_company_name: '',
-    zzp_kvk: '',
-    zzp_btw: '',
   });
 
   const [isZZP, setIsZZP] = useState(false);
@@ -77,7 +71,7 @@ const StaffManagement = () => {
       const { data, error } = await supabase
         .from('staff')
         .select('*')
-        .order('full_name', { ascending: true });
+        .order('name', { ascending: true });
 
       if (error) throw error;
       if (data) setStaff(data);
@@ -97,17 +91,14 @@ const StaffManagement = () => {
     setSelectedStaff(staffMember);
     setIsZZP(staffMember.zzp === 'true'); // Explicitly check for 'true' string
     setFormData({
-      full_name: staffMember.full_name,
+      name: staffMember.name,
       email: staffMember.email || '',
       phone: staffMember.phone || '',
       employee_number: staffMember.employee_number || '',
       functie: staffMember.functie || 'GRONDWERKER',
-      active: staffMember.active ?? true,
+      active: staffMember.is_active ?? true,
       external: staffMember.external ?? false,
       zzp: staffMember.zzp || '',
-      zzp_company_name: staffMember.zzp_company_name || '',
-      zzp_kvk: staffMember.zzp_kvk || '',
-      zzp_btw: staffMember.zzp_btw || '',
     });
     setEditDialogOpen(true);
   };
@@ -116,7 +107,7 @@ const StaffManagement = () => {
     setSelectedStaff(null);
     setIsZZP(false);
     setFormData({
-      full_name: '',
+      name: '',
       email: '',
       phone: '',
       employee_number: '',
@@ -124,15 +115,12 @@ const StaffManagement = () => {
       active: true,
       external: false,
       zzp: '',
-      zzp_company_name: '',
-      zzp_kvk: '',
-      zzp_btw: '',
     });
     setEditDialogOpen(true);
   };
 
   const handleSave = async () => {
-    if (!formData.full_name.trim()) {
+    if (!formData.name.trim()) {
       toast({
         title: 'Validatiefout',
         description: 'Naam is verplicht',
@@ -144,7 +132,7 @@ const StaffManagement = () => {
     setSaving(true);
     try {
       const dataToSave: any = {
-        full_name: formData.full_name.trim(),
+        name: formData.name.trim(),
         email: formData.email.trim() || null,
         phone: formData.phone.trim() || null,
         employee_number: formData.employee_number.trim() || null,
@@ -155,15 +143,9 @@ const StaffManagement = () => {
 
       // Only include ZZP fields if isZZP is true
       if (isZZP) {
-        dataToSave.zzp = 'true'; // Set to 'true' to indicate this is a ZZP'er (matches migration expectations)
-        dataToSave.zzp_company_name = formData.zzp_company_name.trim() || null;
-        dataToSave.zzp_kvk = formData.zzp_kvk.trim() || null;
-        dataToSave.zzp_btw = formData.zzp_btw.trim() || null;
+        dataToSave.zzp = true; // Boolean: true for ZZP'ers
       } else {
-        dataToSave.zzp = 'false'; // Set to 'false' for non-ZZP employees (consistent with database schema)
-        dataToSave.zzp_company_name = null;
-        dataToSave.zzp_kvk = null;
-        dataToSave.zzp_btw = null;
+        dataToSave.zzp = false; // Boolean: false for non-ZZP employees
       }
 
       let error;
@@ -206,7 +188,7 @@ const StaffManagement = () => {
   };
 
   const handleDelete = async (staffMember: Staff) => {
-    if (!confirm(`Weet je zeker dat je ${staffMember.full_name} wilt verwijderen?`)) {
+    if (!confirm(`Weet je zeker dat je ${staffMember.name} wilt verwijderen?`)) {
       return;
     }
 
@@ -238,14 +220,14 @@ const StaffManagement = () => {
     try {
       const { error } = await supabase
         .from('staff')
-        .update({ active: !staffMember.active })
+        .update({ is_active: !staffMember.is_active })
         .eq('id', staffMember.id);
 
       if (error) throw error;
 
       toast({
-        title: staffMember.active ? 'Medewerker gedeactiveerd' : 'Medewerker geactiveerd',
-        description: `${staffMember.full_name} is nu ${staffMember.active ? 'inactief' : 'actief'}`,
+        title: staffMember.is_active ? 'Medewerker gedeactiveerd' : 'Medewerker geactiveerd',
+        description: `${staffMember.name} is nu ${staffMember.is_active ? 'inactief' : 'actief'}`,
       });
 
       fetchStaff();
@@ -268,10 +250,9 @@ const StaffManagement = () => {
     // Search filter
     if (searchTerm) {
       const search = searchTerm.toLowerCase();
-      const matchesName = member.full_name.toLowerCase().includes(search);
+      const matchesName = member.name.toLowerCase().includes(search);
       const matchesEmail = member.email?.toLowerCase().includes(search);
-      const matchesCompany = member.zzp_company_name?.toLowerCase().includes(search);
-      if (!matchesName && !matchesEmail && !matchesCompany) return false;
+      if (!matchesName && !matchesEmail) return false;
     }
 
     return true;
@@ -359,7 +340,6 @@ const StaffManagement = () => {
               <TableRow>
                 <TableHead>Naam</TableHead>
                 <TableHead>Type</TableHead>
-                <TableHead>Bedrijfsnaam</TableHead>
                 <TableHead>Email</TableHead>
                 <TableHead>Telefoon</TableHead>
                 <TableHead>Functie</TableHead>
@@ -371,7 +351,7 @@ const StaffManagement = () => {
               {filteredStaff.map((member) => (
                 <TableRow key={member.id}>
                   <TableCell className="font-medium">
-                    {member.full_name}
+                    {member.name}
                   </TableCell>
                   <TableCell>
                     {member.zzp === 'true' ? (
@@ -385,9 +365,6 @@ const StaffManagement = () => {
                         Werknemer
                       </Badge>
                     )}
-                  </TableCell>
-                  <TableCell>
-                    {member.zzp_company_name || '-'}
                   </TableCell>
                   <TableCell>
                     {member.email || '-'}
@@ -461,8 +438,8 @@ const StaffManagement = () => {
               <div className="space-y-2">
                 <Label>Volledige Naam *</Label>
                 <Input
-                  value={formData.full_name}
-                  onChange={(e) => setFormData({ ...formData, full_name: e.target.value })}
+                  value={formData.name}
+                  onChange={(e) => setFormData({ ...formData, name: e.target.value })}
                   placeholder="Bijv. Jan de Vries"
                 />
               </div>
@@ -544,35 +521,6 @@ const StaffManagement = () => {
 
               {isZZP && (
                 <div className="space-y-4 pl-6 border-l-2 border-primary/20">
-                  <div className="space-y-2">
-                    <Label>Bedrijfsnaam</Label>
-                    <Input
-                      value={formData.zzp_company_name}
-                      onChange={(e) => setFormData({ ...formData, zzp_company_name: e.target.value })}
-                      placeholder="De Vries Grondwerk B.V."
-                    />
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-4">
-                    <div className="space-y-2">
-                      <Label>KVK Nummer</Label>
-                      <Input
-                        value={formData.zzp_kvk}
-                        onChange={(e) => setFormData({ ...formData, zzp_kvk: e.target.value })}
-                        placeholder="12345678"
-                      />
-                    </div>
-
-                    <div className="space-y-2">
-                      <Label>BTW Nummer</Label>
-                      <Input
-                        value={formData.zzp_btw}
-                        onChange={(e) => setFormData({ ...formData, zzp_btw: e.target.value })}
-                        placeholder="NL123456789B01"
-                      />
-                    </div>
-                  </div>
-
                   <div className="bg-muted p-3 rounded-md">
                     <p className="text-sm text-muted-foreground">
                       <strong>Let op:</strong> Uren van ZZP'ers worden apart geregistreerd

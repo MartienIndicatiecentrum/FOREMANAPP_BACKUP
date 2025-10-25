@@ -77,3 +77,4 @@ async function testAuthenticatedAccess() {
 // Voer het script uit
 testAuthenticatedAccess();
 
+

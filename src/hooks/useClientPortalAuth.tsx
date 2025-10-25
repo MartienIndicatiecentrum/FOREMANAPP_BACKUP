@@ -81,7 +81,7 @@ export const ClientPortalAuthProvider = ({ children }: { children: React.ReactNo
     const sessionTimeout = setTimeout(() => {
       console.warn('Client portal session check timed out, setting loading to false');
       setLoading(false);
-    }, 5000); // 5 second timeout
+    }, 30000); // 30 second timeout (increased from 5s to handle RLS queries)
 
     supabase.auth.getSession()
       .then(async ({ data: { session } }) => {
@@ -209,22 +209,22 @@ export const ClientPortalAuthProvider = ({ children }: { children: React.ReactNo
       setClientUser({
         id: data.id,
         email: data.email,
-        full_name: data.full_name,
+        name: data.full_name,
         phone: null, // Column doesn't exist
         job_title: null, // Column doesn't exist
         active: data.is_active,
         email_verified: true // Assume verified since we created the user
       } as ClientPortalUser);
 
-      // Update last_login_at if column exists
-      try {
-        await supabase
-          .from('client_portal_users')
-          .update({ last_login_at: new Date().toISOString() })
-          .eq('id', data.id);
-      } catch (updateError) {
-        console.log('last_login_at column not found, skipping update');
-      }
+      // Update last_login_at if column exists (commented out to prevent potential timeout)
+      // try {
+      //   await supabase
+      //     .from('client_portal_users')
+      //     .update({ last_login_at: new Date().toISOString() })
+      //     .eq('id', data.id);
+      // } catch (updateError) {
+      //   console.log('last_login_at column not found, skipping update');
+      // }
 
     } catch (error) {
       console.error('Error in fetchClientUser:', error);
@@ -314,7 +314,7 @@ export const ClientPortalAuthProvider = ({ children }: { children: React.ReactNo
         .insert({
           id: authData.user.id,
           email: email,
-          full_name: fullName,
+          name: fullName,
           company_name: null, // Can be updated later by admin
           is_active: true, // Active by default, admin can deactivate if needed
         });

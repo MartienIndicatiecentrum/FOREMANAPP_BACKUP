@@ -77,7 +77,7 @@ const RateCardManager = () => {
           .eq('scope', 'GLOBAL')
           .order('function_name', { ascending: true })
           .order('is_zzp_rate', { ascending: true }),
-        supabase.from('functions').select('*').order('label', { ascending: true }),
+        supabase.from('functions').select('*').order('name', { ascending: true }),
         supabase.from('machines').select('*').order('name', { ascending: true }),
       ]);
 
@@ -180,7 +180,7 @@ const RateCardManager = () => {
           functionId = newFunction.id;
 
           // Refresh functions list
-          const functionsRes = await supabase.from('functions').select('*').order('label', { ascending: true });
+          const functionsRes = await supabase.from('functions').select('*').order('name', { ascending: true });
           if (functionsRes.data) setFunctions(functionsRes.data);
         }
       }
@@ -289,7 +289,7 @@ const RateCardManager = () => {
       setShowFunctionDialog(false);
 
       // Refresh functions and auto-select the new one
-      const functionsRes = await supabase.from('functions').select('*').order('label', { ascending: true });
+      const functionsRes = await supabase.from('functions').select('*').order('name', { ascending: true });
       if (functionsRes.data) {
         setFunctions(functionsRes.data);
         if (data?.id) {

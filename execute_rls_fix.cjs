@@ -44,3 +44,4 @@ async function fixClientPortalRLS() {
 
 fixClientPortalRLS().catch(console.error);
 
+

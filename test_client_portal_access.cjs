@@ -59,3 +59,4 @@ async function testClientPortalAccess() {
 // Voer het script uit
 testClientPortalAccess();
 
+

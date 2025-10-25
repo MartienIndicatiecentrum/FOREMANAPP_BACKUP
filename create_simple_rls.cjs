@@ -46,3 +46,4 @@ async function createSimpleRLSPolicies() {
 
 createSimpleRLSPolicies().catch(console.error);
 
+

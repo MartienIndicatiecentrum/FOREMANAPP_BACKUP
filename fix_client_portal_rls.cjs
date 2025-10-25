@@ -127,3 +127,4 @@ async function fixClientPortalRLS() {
 // Voer het script uit
 fixClientPortalRLS();
 
+

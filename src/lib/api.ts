@@ -1,8 +1,8 @@
 import { supabase } from './supabaseClient'
+import { generateWorkOrderNumber } from './work-order-utils';
 import type {
   AppRole,
   TimesheetWithDetails,
-  TimesheetRow,
   TimesheetStatus,
   TimesheetFilters,
   SortOptions,
@@ -40,21 +40,20 @@ export async function fetchForemanTimesheets(limit = 100): Promise<TimesheetWith
     .from('timesheets')
     .select(`
       *,
-      foreman:staff(id, full_name, email),
+      foreman:staff(id, name, email),
       location:locations(
         id,
         name,
         project:projects(
           id,
           name,
-          code,
           client:clients(id, name)
         )
       ),
       timesheet_entries(
         *,
-        staff:staff(id, full_name),
-        function:functions(id, label, code)
+        staff:staff(id, name),
+        function:functions(id, name, code)
       ),
       machine_usage(
         *,
@@ -77,7 +76,7 @@ export async function getTimesheetDetail(timesheetId: string): Promise<Timesheet
     .from('timesheets')
     .select(`
       *,
-      foreman:staff(id, full_name, email, phone),
+      foreman:staff(id, name, email),
       location:locations(
         id,
         name,
@@ -85,24 +84,23 @@ export async function getTimesheetDetail(timesheetId: string): Promise<Timesheet
         project:projects(
           id,
           name,
-          code,
           description,
-          client:clients(id, name, kvk)
+          client:clients(id, name)
         )
       ),
       timesheet_entries(
         *,
-        staff:staff(id, full_name, email, phone),
-        function:functions(id, label, code),
+        staff:staff(id, name, email),
+        function:functions(id, name, code),
         machine_usage(
           *,
-          machine:machines(id, name, unit, license_plate)
+          machine:machines(id, name, unit)
         ),
         overtime_hours(*)
       ),
       machine_usage(
         *,
-        machine:machines(id, name, unit, license_plate)
+        machine:machines(id, name, unit)
       )
     `)
     .eq('id', timesheetId)
@@ -124,7 +122,7 @@ export async function searchTimesheets(
     .from('timesheets')
     .select(`
       *,
-      foreman:staff(id, full_name),
+      foreman:staff(id, name),
       location:locations(
         id,
         name,
@@ -319,8 +317,8 @@ export async function getDashboardStats(): Promise<DashboardStats> {
     supabase.from('timesheets').select('*', { count: 'exact', head: true }).eq('status', 'SUBMITTED'),
     supabase.from('timesheets').select('*', { count: 'exact', head: true }).eq('status', 'DRAFT'),
     supabase.from('timesheets').select('*', { count: 'exact', head: true }).eq('status', 'LOCKED'),
-    supabase.from('staff').select('*', { count: 'exact', head: true }).eq('active', true),
-    supabase.from('projects').select('*', { count: 'exact', head: true }).eq('active', true),
+    supabase.from('staff').select('*', { count: 'exact', head: true }).eq('is_active', true),
+    supabase.from('projects').select('*', { count: 'exact', head: true }).eq('is_active', true),
   ])
 
   return {
@@ -375,8 +373,6 @@ export async function generateWorkOrderFromWeeklyStatement(
       project_id,
       total_costs,
       btw_percentage,
-      btw_amount,
-      total_including_btw,
       status,
       projects!inner(
         client_id
@@ -421,30 +417,23 @@ export async function generateWorkOrderFromWeeklyStatement(
   console.log('[API] Step 2: ✓ No existing work order found')
 
   // Step 3: Generate work order number
-  console.log('[API] Step 3: Generating work order number via RPC...')
-  const { data: woNumber, error: numberError } = await supabase
-    .rpc('generate_work_order_number')
-
-  if (numberError || !woNumber) {
-    throw new Error(numberError?.message || 'Kon opdrachtbon nummer niet genereren')
-  }
+  console.log('[API] Step 3: Generating work order number...')
+  const woNumber = await generateWorkOrderNumber()
   console.log('[API] Step 3: ✓ Work order number generated:', woNumber)
 
-  // Step 4: Create work order
-  console.log('[API] Step 4: Inserting work order into database...')
+  // Step 4: Create work order with only the absolute minimum fields that exist
+  console.log('[API] Step 4: Inserting work order into database...');
+  const workOrderData: any = {
+    weekly_statement_id: weeklyStatementId,
+    work_order_number: woNumber,
+    status: 'DRAFT',
+    project_id: statementData.project_id,
+    client_id: clientId,
+  };
+
   const { data: newWorkOrder, error: insertError } = await supabase
     .from('work_orders')
-    .insert({
-      weekly_statement_id: weeklyStatementId,
-      work_order_number: woNumber,
-      status: 'DRAFT',
-      project_id: statementData.project_id,
-      client_id: clientId,
-      total_costs: statementData.total_costs,
-      btw_percentage: statementData.btw_percentage,
-      btw_amount: statementData.btw_amount,
-      total_including_btw: statementData.total_including_btw,
-    })
+    .insert(workOrderData)
     .select('id')
     .single()
 

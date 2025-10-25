@@ -1,0 +1,147 @@
+# Page snapshot
+
+```yaml
+- generic:
+  - generic:
+    - region "Notifications (F8)":
+      - list
+    - region "Notifications alt+T"
+    - generic:
+      - link:
+        - /url: "#main-content"
+        - text: Spring naar hoofdinhoud
+      - banner:
+        - generic:
+          - generic:
+            - generic:
+              - img
+            - generic:
+              - heading [level=1]: Voorman AppTest Modus
+              - paragraph: Admin Demo User
+          - generic:
+            - button:
+              - img
+              - text: Uitleg
+            - button:
+              - img
+              - text: Test Mode
+            - button:
+              - img
+              - text: Uitloggen
+      - main:
+        - generic:
+          - heading [level=3]: 🔍 Environment Debug
+          - generic:
+            - strong: "Supabase URL:"
+            - text: ✅ Loaded
+            - generic: http://127.0.0.1:54321...
+          - generic:
+            - strong: "Anon Key:"
+            - text: ✅ Loaded
+            - generic: eyJhbGciOiJIUzI1NiIs...
+          - generic:
+            - strong: "Publishable Key:"
+            - text: Not set
+          - generic:
+            - strong: "⚠️ Service Key:"
+            - text: Present in client (security risk!)
+          - generic:
+            - strong: "Status:"
+            - generic: ✅ Ready for Supabase
+          - generic:
+            - strong: "Tip:"
+            - text: "Check your .env.local file contains: VITE_SUPABASE_URL=... VITE_SUPABASE_ANON_KEY=..."
+        - generic:
+          - generic:
+            - generic:
+              - generic:
+                - generic:
+                  - img
+                  - heading [level=3]: Workflow Navigator
+                - generic:
+                  - switch
+              - paragraph: Schakel in voor automatische navigatie tussen stappen
+        - generic:
+          - generic:
+            - heading [level=3]:
+              - generic:
+                - img
+                - text: Dagstaten Beheer
+              - generic: 🔥 CODE UPDATED - v2.0.0 🔥
+            - paragraph: Registreer uren en materieel per locatie
+          - generic:
+            - generic:
+              - tablist:
+                - tab [selected]: Nieuwe Dagstaat
+                - tab: Overzicht
+              - tabpanel:
+                - generic:
+                  - generic:
+                    - generic:
+                      - generic:
+                        - heading [level=4]: 🔍 Debug Info (Staff Query)
+                        - generic: "🔐 Auth: NO | User: None 🔍 Query Status: 200 📊 Total Records: 7 ✅ Active Staff (via RPC): 7 📋 Names: Frank de Boer, Henk Jansen, Henk van Dijk (ZZP), Jan de Vries, Jan de Vries, Klaas Jansen, Piet Bakker ⚠️ Duplicates: Jan de Vries"
+                        - paragraph: "Verwacht: 13 actieve medewerkers | Ontvangen: 7 medewerkers"
+                      - button: ✕
+                  - generic:
+                    - img
+                    - generic:
+                      - paragraph: Niet-opgeslagen gegevens
+                      - paragraph: Je formulier wordt automatisch opgeslagen terwijl je typt. Vergeet niet om op te slaan of in te dienen wanneer je klaar bent.
+                    - button: Opnieuw beginnen
+                  - generic:
+                    - generic:
+                      - text: Datum
+                      - textbox: 2025-10-22
+                    - generic:
+                      - generic: Locatie *
+                      - combobox [expanded]:
+                        - generic: Selecteer locatie (verplicht)
+                        - img
+                      - paragraph: ⚠️ Locatie is verplicht
+                  - generic:
+                    - generic:
+                      - generic:
+                        - heading [level=3]: Medewerkers (1)
+                      - paragraph: Voeg meerdere medewerkers toe door op "Extra medewerker toevoegen" te klikken
+                    - generic:
+                      - generic:
+                        - generic: "1"
+                        - generic:
+                          - generic:
+                            - generic:
+                              - text: Medewerker
+                              - combobox:
+                                - generic: Selecteer medewerker
+                                - img
+                            - generic:
+                              - text: Functie
+                              - combobox:
+                                - generic: Selecteer
+                                - img
+                          - generic:
+                            - button:
+                              - img
+                              - text: Aanpassen
+                            - button:
+                              - img
+                              - text: Verwijder
+                    - generic:
+                      - button:
+                        - img
+                        - text: Extra medewerker toevoegen
+                  - generic:
+                    - text: Opmerkingen
+                    - textbox:
+                      - /placeholder: Bijzonderheden van de dag...
+                  - generic:
+                    - button:
+                      - img
+                      - text: Opslaan als concept
+                    - button:
+                      - img
+                      - text: Opslaan
+  - listbox [ref=e1]:
+    - option "+ Nieuwe locatie toevoegen" [active] [ref=e2]:
+      - generic [ref=e4]: + Nieuwe locatie toevoegen
+```

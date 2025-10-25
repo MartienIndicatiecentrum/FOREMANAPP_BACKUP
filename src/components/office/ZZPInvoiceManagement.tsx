@@ -55,7 +55,7 @@ interface ZZPInvoice {
 
 interface Staff {
   id: string;
-  full_name: string;
+  name: string;
   email: string | null;
   zzp_company_name: string | null;
 }
@@ -95,7 +95,7 @@ const ZZPInvoiceManagement = () => {
           .order('invoice_date', { ascending: false }),
         supabase
           .from('staff')
-          .select('id, full_name, email, zzp_company_name')
+          .select('id, name, email, zzp_company_name')
           .not('zzp', 'is', null)
           .eq('active', true),
       ]);
@@ -240,7 +240,7 @@ const ZZPInvoiceManagement = () => {
   const getStaffName = (staffId: string | null) => {
     if (!staffId) return '-';
     const staffMember = staff.find(s => s.id === staffId);
-    return staffMember?.zzp_company_name || staffMember?.full_name || '-';
+    return staffMember?.zzp_company_name || staffMember?.name || '-';
   };
 
   const filteredInvoices = invoices.filter(invoice => {
@@ -346,7 +346,7 @@ const ZZPInvoiceManagement = () => {
                 <SelectItem value="all">Alle ZZP'ers</SelectItem>
                 {staff.map((s) => (
                   <SelectItem key={s.id} value={s.id}>
-                    {s.zzp_company_name || s.full_name}
+                    {s.zzp_company_name || s.name}
                   </SelectItem>
                 ))}
               </SelectContent>

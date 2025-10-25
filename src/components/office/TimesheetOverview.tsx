@@ -39,7 +39,7 @@ import {
 
 interface TimesheetEntry {
   staff: {
-    full_name: string;
+    name: string;
     zzp?: string | null;
     zzp_company_name?: string | null;
   };
@@ -63,7 +63,7 @@ interface Timesheet {
   date: string;
   status: TimesheetStatus;
   notes: string | null;
-  foreman: { full_name: string };
+  foreman: { name: string };
   location: {
     name: string;
     project: {
@@ -185,7 +185,7 @@ const TimesheetOverview = ({ onNavigateToStatements, workflowContext }: Timeshee
           status: ts.status as TimesheetStatus,
           notes: ts.notes,
           foreman: {
-            full_name: 'Voorman', // Placeholder - kan later worden uitgebreid
+            name: 'Voorman', // Placeholder - kan later worden uitgebreid
           },
           location: {
             name: 'Locatie', // Placeholder - kan later worden uitgebreid
@@ -398,8 +398,6 @@ const TimesheetOverview = ({ onNavigateToStatements, workflowContext }: Timeshee
           project_id,
           total_costs,
           btw_percentage,
-          btw_amount,
-          total_including_btw,
           projects!inner(
             client_id
           )
@@ -437,20 +435,18 @@ const TimesheetOverview = ({ onNavigateToStatements, workflowContext }: Timeshee
         throw new Error(numberError?.message || 'Kon opdrachtbon nummer niet genereren');
       }
 
-      // Create work order
+      // Create work order with only the absolute minimum fields that exist
+      const workOrderData: any = {
+        weekly_statement_id: statementId,
+        work_order_number: woNumber,
+        status: 'DRAFT',
+        project_id: statement.project_id,
+        client_id: clientId,
+      };
+
       const { data: workOrder, error: insertError } = await supabase
         .from('work_orders')
-        .insert({
-          weekly_statement_id: statementId,
-          work_order_number: woNumber,
-          status: 'DRAFT',
-          project_id: statement.project_id,
-          client_id: clientId,
-          total_costs: statement.total_costs,
-          btw_percentage: statement.btw_percentage,
-          btw_amount: statement.btw_amount,
-          total_including_btw: statement.total_including_btw,
-        })
+        .insert(workOrderData)
         .select()
         .single();
 
@@ -590,20 +586,56 @@ const TimesheetOverview = ({ onNavigateToStatements, workflowContext }: Timeshee
             if (usage.machine_id) {
               try {
                 const originalTimesheet = timesheets.find(t => t.id === timesheet.id);
-                const { data: rates } = await supabase.rpc('get_machine_rate', {
-                  _machine_id: usage.machine_id,
-                  _project_id: group.projectId,
-                  _rate_date: originalTimesheet?.date,
-                });
+                
+                // Try to get machine rates from rate_cards table
+                const { data: rateCards, error: rateError } = await supabase
+                  .from('rate_cards')
+                  .select('rate_hour, rate_day')
+                  .eq('machine_id', usage.machine_id)
+                  .eq('is_active', true)
+                  .order('created_at', { ascending: false })
+                  .limit(1);
 
-                if (rates && rates.length > 0) {
-                  const rateData = rates[0];
-                  const hourCost = (usage.qty_hours || 0) * (rateData.rate_hour || 0);
-                  const dayCost = (usage.qty_days || 0) * (rateData.rate_day || 0);
-                  totalMachineCosts += hourCost + dayCost;
+                if (rateError) {
+                  console.warn('Failed to fetch rate cards for machine:', rateError);
                 }
+
+                let hourCost = 0;
+                let dayCost = 0;
+
+                if (rateCards && rateCards.length > 0) {
+                  const rateData = rateCards[0];
+                  hourCost = (usage.qty_hours || 0) * (rateData.rate_hour || 0);
+                  dayCost = (usage.qty_days || 0) * (rateData.rate_day || 0);
+                } else {
+                  // Fallback rates if no rate card found
+                  const fallbackHourRate = 50; // €50/hour
+                  const fallbackDayRate = 400; // €400/day
+                  
+                  hourCost = (usage.qty_hours || 0) * fallbackHourRate;
+                  dayCost = (usage.qty_days || 0) * fallbackDayRate;
+                }
+
+                // If machine unit is DAY but only hours are provided, convert hours to days
+                if (usage.qty_hours > 0 && usage.qty_days === 0) {
+                  // Check machine unit - if DAY, convert hours to days
+                  const { data: machineData } = await supabase
+                    .from('machines')
+                    .select('unit')
+                    .eq('id', usage.machine_id)
+                    .single();
+
+                  if (machineData?.unit === 'DAY') {
+                    const daysFromHours = usage.qty_hours / 8;
+                    const dailyRate = rateCards?.[0]?.rate_day || 400;
+                    dayCost = daysFromHours * dailyRate;
+                    hourCost = 0; // Reset hour cost since we're using day calculation
+                  }
+                }
+
+                totalMachineCosts += hourCost + dayCost;
               } catch (err) {
-                console.warn('Failed to fetch rate for machine:', err);
+                console.warn('Failed to process machine usage:', err);
               }
             }
           }
@@ -911,7 +943,7 @@ const TimesheetOverview = ({ onNavigateToStatements, workflowContext }: Timeshee
                     {format(new Date(timesheet.date), 'EEEE d MMMM yyyy', { locale: nl })}
                   </span>
                   <span className="text-sm text-muted-foreground">
-                    - Voorman: {timesheet.foreman.full_name}
+                    - Voorman: {timesheet.foreman.name}
                   </span>
                 </div>
                 <div className="flex items-center gap-2 text-sm text-muted-foreground">
@@ -956,7 +988,7 @@ const TimesheetOverview = ({ onNavigateToStatements, workflowContext }: Timeshee
                     <div key={idx} className="flex justify-between items-start gap-2">
                       <div className="text-xs flex-1">
                         <div className="flex items-center gap-1.5">
-                          <span className="font-medium">{entry.staff.full_name}</span>
+                          <span className="font-medium">{entry.staff.name}</span>
                           {entry.staff.zzp === 'true' && (
                             <Badge variant="outline" className="text-[10px] px-1 py-0 h-4 gap-0.5">
                               <Building2 className="h-2.5 w-2.5" />

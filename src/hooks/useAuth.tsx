@@ -129,10 +129,10 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     // Add timeout to prevent infinite loading
     const sessionTimeout = setTimeout(() => {
       if (!mounted) return;
-      console.warn('Session check timed out, setting loading to false');
+      console.warn('⚠️ Session check timed out after 15s, setting loading to false');
       setLoading(false);
       initialSessionProcessed = true;
-    }, 5000); // 5 second timeout
+    }, 15000); // 15 second timeout - increased for cloud API latency
 
     supabase.auth.getSession()
       .then(async ({ data: { session } }) => {
@@ -150,10 +150,44 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         }
         setLoading(false);
       })
-      .catch((error) => {
+      .catch(async (error) => {
         if (!mounted) return;
         clearTimeout(sessionTimeout);
-        console.error('Error getting session:', error);
+        console.error('❌ Error getting session:', error);
+
+        // Fallback: Try to recover session from localStorage
+        console.log('🔄 Attempting localStorage session fallback...');
+        try {
+          const storedSession = localStorage.getItem('sb-hongpvcebredljrxtjsi-auth-token');
+          if (storedSession) {
+            const parsed = JSON.parse(storedSession);
+
+            // Check if we have a valid session with access_token and user
+            if (parsed.access_token && parsed.user) {
+              console.log('✅ Found stored session for:', parsed.user.email);
+              setSession(parsed);
+              setUser(parsed.user);
+
+              // Fetch user data with the recovered session
+              await fetchUserRole(parsed.user.id);
+              await fetchClientAccess(parsed.user.id);
+              await fetchAvailablePortals(parsed.user.id);
+              startSessionMonitoring();
+
+              toast({
+                title: 'Sessie hersteld',
+                description: 'Je sessie is succesvol hersteld van lokale opslag',
+              });
+            } else {
+              console.warn('⚠️ Stored session invalid or expired');
+            }
+          } else {
+            console.log('ℹ️ No stored session found in localStorage');
+          }
+        } catch (fallbackError) {
+          console.error('❌ localStorage fallback failed:', fallbackError);
+        }
+
         setLoading(false);
         initialSessionProcessed = true;
       });
@@ -441,7 +475,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         options: {
           emailRedirectTo: redirectUrl,
           data: {
-            full_name: fullName,
+            name: fullName,
           },
         },
       });
@@ -463,7 +497,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
             .upsert({
               id: data.user.id,
               email: data.user.email,
-              full_name: fullName,
+              name: fullName,
             }, {
               onConflict: 'id'
             });

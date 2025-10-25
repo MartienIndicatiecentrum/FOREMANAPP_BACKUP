@@ -67,34 +67,75 @@ serve(async (req) => {
       SUPABASE_SERVICE_ROLE_KEY!
     )
 
-    // Fetch work order details using raw SQL
-    console.log('[send-invoice] Fetching work order details...')
-    const { data: workOrderData, error: fetchError } = await supabase.rpc('get_work_order_for_invoice', {
-      work_order_id: workOrderId
-    })
+    // Fetch work order details using direct SQL query
+    console.log('[send-invoice] Fetching work order details for ID:', workOrderId)
+    const { data: workOrderData, error: fetchError } = await supabase
+      .from('work_orders')
+      .select(`
+        id,
+        work_order_number,
+        total_costs,
+        btw_percentage,
+        btw_amount,
+        total_including_btw,
+        weekly_statements!inner(
+          week_number,
+          year,
+          projects!inner(
+            name,
+            clients!inner(
+              name
+            )
+          )
+        )
+      `)
+      .eq('id', workOrderId)
+      .single()
+
+    console.log('[send-invoice] Query result:', { workOrderData, fetchError })
 
     if (fetchError) {
       console.error('[send-invoice] Error fetching work order:', fetchError)
-      throw new Error(`Failed to fetch work order: ${fetchError.message}`)
+      return new Response(
+        JSON.stringify({ 
+          success: false, 
+          error: `Failed to fetch work order: ${fetchError.message}`,
+          debug: { workOrderId, fetchError }
+        }),
+        { headers: { ...corsHeaders, 'Content-Type': 'application/json' }, status: 400 },
+      )
     }
 
-    if (!workOrderData || workOrderData.length === 0) {
-      // Return explicit 404 when no row is found to avoid generic 400s
+    if (!workOrderData) {
+      console.log('[send-invoice] No work order found for ID:', workOrderId)
       return new Response(
-        JSON.stringify({ success: false, error: 'Work order not found' }),
+        JSON.stringify({ 
+          success: false, 
+          error: 'Work order not found or not approved',
+          debug: { workOrderId, workOrderData }
+        }),
         { headers: { ...corsHeaders, 'Content-Type': 'application/json' }, status: 404 },
       )
     }
 
-    const workOrder = workOrderData[0]
-
     console.log('[send-invoice] Work order fetched successfully')
 
-    // Prepare email content
-    const projectName = workOrder.project_name || 'Onbekend'
-    const clientName = workOrder.client_name || 'Onbekend'
-    const weekNumber = workOrder.week_number
-    const year = workOrder.year
+    // Extract data from the nested structure
+    const workOrder = workOrderData
+    const projectName = workOrder.weekly_statements?.projects?.name || 'Onbekend Project'
+    const clientName = workOrder.weekly_statements?.projects?.clients?.name || 'Onbekend Klant'
+    const weekNumber = workOrder.weekly_statements?.week_number || 0
+    const year = workOrder.weekly_statements?.year || new Date().getFullYear()
+
+    console.log('[send-invoice] Extracted data:', {
+      projectName,
+      clientName,
+      weekNumber,
+      year,
+      workOrderNumber: workOrder.work_order_number
+    })
+
+    // Format currency
     const totalAmount = new Intl.NumberFormat('nl-NL', {
       style: 'currency',
       currency: 'EUR',
@@ -115,81 +156,54 @@ serve(async (req) => {
               padding: 20px;
             }
             .header {
-              background-color: #2563eb;
-              color: white;
+              background-color: #f8f9fa;
               padding: 20px;
-              text-align: center;
-              border-radius: 5px 5px 0 0;
-            }
-            .content {
-              background-color: #f9fafb;
-              padding: 30px;
-              border: 1px solid #e5e7eb;
-              border-radius: 0 0 5px 5px;
+              border-radius: 8px;
+              margin-bottom: 20px;
             }
             .invoice-details {
-              background-color: white;
-              padding: 15px;
-              border-radius: 5px;
-              margin: 20px 0;
-              border: 1px solid #e5e7eb;
-            }
-            .invoice-number {
-              font-size: 24px;
-              font-weight: bold;
-              color: #1e40af;
-              margin-bottom: 10px;
-            }
-            .amount {
-              font-size: 20px;
-              font-weight: bold;
-              color: #059669;
+              background-color: #fff;
+              border: 1px solid #ddd;
+              border-radius: 8px;
+              padding: 20px;
+              margin-bottom: 20px;
             }
             .footer {
-              text-align: center;
-              margin-top: 30px;
-              padding-top: 20px;
-              border-top: 1px solid #e5e7eb;
-              color: #6b7280;
-              font-size: 12px;
+              background-color: #f8f9fa;
+              padding: 15px;
+              border-radius: 8px;
+              font-size: 14px;
+              color: #666;
             }
           </style>
         </head>
         <body>
           <div class="header">
-            <h1>Nieuwe Factuur</h1>
-          </div>
-          <div class="content">
+            <h1>Factuur ${invoiceNumber}</h1>
             <p>Beste ${clientName},</p>
-
-            <p>Hierbij ontvangt u de factuur voor de werkzaamheden die in week ${weekNumber} van ${year} zijn uitgevoerd voor project <strong>${projectName}</strong>.</p>
-
-            <div class="invoice-details">
-              <div class="invoice-number">${invoiceNumber}</div>
-              <p><strong>Project:</strong> ${projectName}</p>
-              <p><strong>Periode:</strong> Week ${weekNumber} - ${year}</p>
-              <p><strong>Totaalbedrag incl. BTW:</strong></p>
-              <div class="amount">${totalAmount}</div>
-            </div>
-
-            <p>De factuur is als PDF bijlage bij deze email toegevoegd.</p>
-
-            ${customMessage ? `<p>${customMessage}</p>` : ''}
-
-            <p>Voor vragen over deze factuur kunt u contact met ons opnemen.</p>
-
-            <p>Met vriendelijke groet,<br>
-            Uw Bedrijf BV</p>
+            <p>Hierbij ontvangt u de factuur voor de werkzaamheden uitgevoerd in week ${weekNumber} van ${year} voor project "${projectName}".</p>
           </div>
+          
+          <div class="invoice-details">
+            <h2>Factuurgegevens</h2>
+            <p><strong>Factuurnummer:</strong> ${invoiceNumber}</p>
+            <p><strong>Project:</strong> ${projectName}</p>
+            <p><strong>Periode:</strong> Week ${weekNumber} - ${year}</p>
+            <p><strong>Totaalbedrag:</strong> ${totalAmount}</p>
+            ${customMessage ? `<p><strong>Bericht:</strong> ${customMessage}</p>` : ''}
+          </div>
+          
           <div class="footer">
-            <p>Deze email is automatisch gegenereerd via ons klantportaal.</p>
+            <p>Deze factuur is automatisch gegenereerd door het BouwApp systeem.</p>
+            <p>Voor vragen kunt u contact opnemen met ons kantoor.</p>
           </div>
         </body>
       </html>
     `
 
-    // Send email via Resend
     console.log('[send-invoice] Sending email via Resend...')
+
+    // Send email via Resend
     const resendResponse = await fetch('https://api.resend.com/emails', {
       method: 'POST',
       headers: {
@@ -210,25 +224,31 @@ serve(async (req) => {
       }),
     })
 
-    const resendData = await resendResponse.json()
-
     if (!resendResponse.ok) {
-      console.error('[send-invoice] Resend API error:', resendData)
-      throw new Error(`Failed to send email: ${resendData.message || 'Unknown error'}`)
+      const errorText = await resendResponse.text()
+      console.error('[send-invoice] Resend API error:', errorText)
+      throw new Error(`Resend API error: ${resendResponse.status} ${errorText}`)
     }
 
+    const resendData = await resendResponse.json()
     console.log('[send-invoice] Email sent successfully:', resendData)
 
-    // Update work order status to indicate invoice was sent
-    const { error: updateError } = await supabase.rpc('update_work_order_sent', {
-      work_order_id: workOrderId,
-      invoice_email: customerEmail,
-      invoice_num: invoiceNumber
-    })
+    // Update work order status in database
+    console.log('[send-invoice] Updating work order status...')
+    const { error: updateError } = await supabase
+      .from('work_orders')
+      .update({
+        status: 'INVOICED',
+        invoice_sent_at: new Date().toISOString(),
+        invoice_sent_to_email: customerEmail,
+        invoice_number: invoiceNumber,
+        updated_at: new Date().toISOString()
+      })
+      .eq('id', workOrderId)
 
     if (updateError) {
-      console.error('[send-invoice] Error updating work order status:', updateError)
-      // Don't throw - email was sent successfully
+      console.error('[send-invoice] Error updating work order:', updateError)
+      // Don't throw here - email was sent successfully
     }
 
     return new Response(
@@ -247,24 +267,12 @@ serve(async (req) => {
     return new Response(
       JSON.stringify({
         success: false,
-        error: error.message,
+        error: error.message || 'Unknown error occurred',
       }),
       {
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-        status: 400,
+        status: 500,
       },
     )
   }
 })
-
-/* To invoke locally:
-
-  1. Run `supabase start` (see: https://supabase.com/docs/reference/cli/supabase-start)
-  2. Make an HTTP request:
-
-  curl -i --location --request POST 'http://127.0.0.1:54321/functions/v1/send-invoice' \
-    --header 'Authorization: Bearer YOUR_ANON_KEY' \
-    --header 'Content-Type: application/json' \
-    --data '{"workOrderId":"uuid-here","customerEmail":"customer@example.com","invoiceNumber":"FACT-2025-0001"}'
-
-*/

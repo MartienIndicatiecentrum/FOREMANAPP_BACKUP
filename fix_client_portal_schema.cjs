@@ -94,3 +94,4 @@ async function fixClientPortalUser() {
 // Voer het script uit
 fixClientPortalUser();
 
+

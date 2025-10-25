@@ -7,6 +7,7 @@ import { Calendar, FileText, Euro, RefreshCw, Building2, Eye, Send, CheckCircle,
 import { format } from 'date-fns';
 import { nl } from 'date-fns/locale';
 import { useToast } from '@/hooks/use-toast';
+import { useAuth } from '@/hooks/useAuth';
 import { LoadingState } from '@/components/ui/loading-state';
 import { EmptyState } from '@/components/ui/empty-state';
 import { ErrorState } from '@/components/ui/error-state';
@@ -47,6 +48,7 @@ interface WorkOrder {
 
 const WorkOrderManagement = () => {
   const { toast } = useToast();
+  const { userRoles } = useAuth();
   const navigate = useNavigate();
   const [workOrders, setWorkOrders] = useState<WorkOrder[]>([]);
   const [loading, setLoading] = useState(true);
@@ -163,11 +165,18 @@ const WorkOrderManagement = () => {
     try {
       const now = new Date();
 
+      // Generate new verification code with 7-day expiry
+      const verificationCode = crypto.randomUUID();
+      const expiresAt = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000); // 7 days from now
+
       const { error: updateError } = await supabase
         .from('work_orders')
         .update({
           status: 'SENT',
           sent_at: now.toISOString(),
+          verification_code: verificationCode,
+          verification_code_expires_at: expiresAt.toISOString(),
+          verification_code_sent_at: now.toISOString(),
         })
         .eq('id', workOrderId);
 
@@ -175,15 +184,17 @@ const WorkOrderManagement = () => {
         throw new Error(updateError.message);
       }
 
+      console.log('✅ Work order sent with verification code:', verificationCode);
+
       toast({
         title: 'Opdrachtbon verzonden',
-        description: 'De opdrachtbon is succesvol verzonden naar de klant.',
+        description: 'De opdrachtbon is succesvol verzonden naar de klant met een nieuwe verificatiecode.',
       });
 
       await fetchWorkOrders();
 
       // Trigger workflow navigation to client approval
-      checkAutoNavigate('workorder_generated', 'office_workorders', navigate);
+      checkAutoNavigate('workorder_generated', 'office_workorders', navigate, undefined, userRoles);
     } catch (err: any) {
       console.error('Error sending work order:', err);
       toast({
@@ -351,98 +362,98 @@ const WorkOrderManagement = () => {
 
               {/* Work order cards */}
               {workOrders.map((workOrder) => (
-              <Card
-                key={workOrder.id}
-                className="hover:shadow-medium transition-shadow"
-              >
-                <CardContent className="p-4">
-                  {/* Header */}
-                  <div className="flex items-start justify-between mb-3">
-                    <div className="flex-1">
-                      <div className="flex items-center gap-2 mb-1">
-                        <FileText className="h-4 w-4 text-primary" aria-hidden="true" />
-                        <span className="font-semibold">{workOrder.work_order_number}</span>
-                        <span className="text-sm text-muted-foreground">
-                          • Week {workOrder.weekly_statements.week_number} - {workOrder.weekly_statements.year}
-                        </span>
+                <Card
+                  key={workOrder.id}
+                  className="hover:shadow-medium transition-shadow"
+                >
+                  <CardContent className="p-4">
+                    {/* Header */}
+                    <div className="flex items-start justify-between mb-3">
+                      <div className="flex-1">
+                        <div className="flex items-center gap-2 mb-1">
+                          <FileText className="h-4 w-4 text-primary" aria-hidden="true" />
+                          <span className="font-semibold">{workOrder.work_order_number}</span>
+                          <span className="text-sm text-muted-foreground">
+                            • Week {workOrder.weekly_statements.week_number} - {workOrder.weekly_statements.year}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-2 text-sm text-muted-foreground mb-1">
+                          <User className="h-3 w-3" aria-hidden="true" />
+                          <span>{workOrder.projects?.clients?.name || 'Onbekend'}</span>
+                        </div>
+                        <div className="flex items-center gap-2 text-sm text-muted-foreground mb-1">
+                          <Building2 className="h-3 w-3" aria-hidden="true" />
+                          <span>{workOrder.projects?.name || 'Onbekend'}</span>
+                        </div>
                       </div>
-                      <div className="flex items-center gap-2 text-sm text-muted-foreground mb-1">
-                        <User className="h-3 w-3" aria-hidden="true" />
-                        <span>{workOrder.projects?.clients?.name || 'Onbekend'}</span>
-                      </div>
-                      <div className="flex items-center gap-2 text-sm text-muted-foreground mb-1">
-                        <Building2 className="h-3 w-3" aria-hidden="true" />
-                        <span>{workOrder.projects?.name || 'Onbekend'}</span>
+                      <div className="flex flex-col items-end gap-2">
+                        {getStatusBadge(workOrder)}
                       </div>
                     </div>
-                    <div className="flex flex-col items-end gap-2">
-                      {getStatusBadge(workOrder)}
-                    </div>
-                  </div>
 
-                  {/* Total Amount */}
-                  <div className="pt-3 border-t">
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2 font-semibold">
-                        <Euro className="h-4 w-4 text-primary" aria-hidden="true" />
-                        <span>Totaal bedrag</span>
-                      </div>
-                      <div className="text-lg font-bold text-primary">
-                        {formatCurrency(workOrder.total_amount)}
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Status-specific info */}
-                  {workOrder.status === 'APPROVED' && workOrder.approved_at && (
-                    <div className="mt-3 pt-3 border-t">
-                      <div className="flex items-center gap-2 text-sm text-green-600">
-                        <CheckCircle className="h-4 w-4" aria-hidden="true" />
-                        <span>
-                          Goedgekeurd op {format(new Date(workOrder.approved_at), 'd MMM yyyy HH:mm', { locale: nl })}
-                        </span>
+                    {/* Total Amount */}
+                    <div className="pt-3 border-t">
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-2 font-semibold">
+                          <Euro className="h-4 w-4 text-primary" aria-hidden="true" />
+                          <span>Totaal bedrag</span>
+                        </div>
+                        <div className="text-lg font-bold text-primary">
+                          {formatCurrency(workOrder.total_amount)}
+                        </div>
                       </div>
                     </div>
-                  )}
 
-                  {workOrder.status === 'REJECTED' && workOrder.rejected_at && (
-                    <div className="mt-3 pt-3 border-t">
-                      <div className="flex items-center gap-2 text-sm text-red-600">
-                        <XCircle className="h-4 w-4" aria-hidden="true" />
-                        <span>
-                          Afgewezen op {format(new Date(workOrder.rejected_at), 'd MMM yyyy HH:mm', { locale: nl })}
-                        </span>
+                    {/* Status-specific info */}
+                    {workOrder.status === 'APPROVED' && workOrder.approved_at && (
+                      <div className="mt-3 pt-3 border-t">
+                        <div className="flex items-center gap-2 text-sm text-green-600">
+                          <CheckCircle className="h-4 w-4" aria-hidden="true" />
+                          <span>
+                            Goedgekeurd op {format(new Date(workOrder.approved_at), 'd MMM yyyy HH:mm', { locale: nl })}
+                          </span>
+                        </div>
                       </div>
-                    </div>
-                  )}
-
-                  {/* Actions */}
-                  <div className="mt-4 pt-3 border-t flex items-center justify-end gap-2">
-                    {workOrder.status === 'DRAFT' && (
-                      <Button
-                        variant="default"
-                        size="sm"
-                        onClick={() => sendWorkOrder(workOrder.id)}
-                      >
-                        <Send className="h-4 w-4 mr-1" aria-hidden="true" />
-                        Verzenden naar klant
-                      </Button>
                     )}
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => {
-                        setSelectedWorkOrderId(workOrder.id);
-                        setDetailDialogOpen(true);
-                      }}
-                    >
-                      <Eye className="h-4 w-4 mr-1" aria-hidden="true" />
-                      Details
-                    </Button>
-                  </div>
-                </CardContent>
-              </Card>
-          ))}
+
+                    {workOrder.status === 'REJECTED' && workOrder.rejected_at && (
+                      <div className="mt-3 pt-3 border-t">
+                        <div className="flex items-center gap-2 text-sm text-red-600">
+                          <XCircle className="h-4 w-4" aria-hidden="true" />
+                          <span>
+                            Afgewezen op {format(new Date(workOrder.rejected_at), 'd MMM yyyy HH:mm', { locale: nl })}
+                          </span>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Actions */}
+                    <div className="mt-4 pt-3 border-t flex items-center justify-end gap-2">
+                      {workOrder.status === 'DRAFT' && (
+                        <Button
+                          variant="default"
+                          size="sm"
+                          onClick={() => sendWorkOrder(workOrder.id)}
+                        >
+                          <Send className="h-4 w-4 mr-1" aria-hidden="true" />
+                          Verzenden naar klant
+                        </Button>
+                      )}
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => {
+                          setSelectedWorkOrderId(workOrder.id);
+                          setDetailDialogOpen(true);
+                        }}
+                      >
+                        <Eye className="h-4 w-4 mr-1" aria-hidden="true" />
+                        Details
+                      </Button>
+                    </div>
+                  </CardContent>
+                </Card>
+              ))}
             </>
           )}
         </TabsContent>

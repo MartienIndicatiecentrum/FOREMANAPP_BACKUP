@@ -64,7 +64,7 @@ interface Statement {
 
 interface TimesheetEntry {
   id: string;
-  staff: { full_name: string };
+  staff: { name: string };
   function: { label: string };
   hours_decimal: number;
   rate_hour?: number;
@@ -215,7 +215,7 @@ const WeeklyStatementDetail = ({
       const staffIds = [...new Set(entries?.map(e => e.staff_id) || [])];
       const { data: staffData, error: staffError } = await supabase
         .from('staff')
-        .select('id, full_name')
+        .select('id, name')
         .in('id', staffIds);
 
       if (staffError) throw staffError;
@@ -260,7 +260,7 @@ const WeeklyStatementDetail = ({
             id: entry.id,
             hours_decimal: entry.hours_decimal,
             staff: {
-              full_name: staffMap.get(entry.staff_id)?.full_name || 'Onbekend',
+              name: staffMap.get(entry.staff_id)?.name || 'Onbekend',
             },
             function: {
               label: functionMap.get(entry.function_id)?.label || 'Onbekend',
@@ -578,7 +578,7 @@ const WeeklyStatementDetail = ({
                             {timesheet.timesheet_entries.map((entry) => (
                               <div key={entry.id} className="flex justify-between text-sm">
                                 <span>
-                                  {entry.staff.full_name} - {entry.function.label}
+                                  {entry.staff.name} - {entry.function.label}
                                 </span>
                                 <span className="text-muted-foreground">
                                   {entry.hours_decimal.toFixed(2)}u

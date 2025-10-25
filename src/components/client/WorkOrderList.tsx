@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -24,29 +24,14 @@ interface WorkOrder {
   status: 'DRAFT' | 'SENT' | 'APPROVED' | 'REJECTED' | 'EXPIRED' | 'INVOICED';
   weekly_statement_id: string;
   client_id: string;
-  total_costs: number;
-  btw_percentage: number;
-  btw_amount: number;
-  total_including_btw: number;
+  total_amount: number;
   sent_at: string | null;
-  expiry_date: string | null;
   approved_at: string | null;
   rejected_at: string | null;
-  rejection_reason: string | null;
-  signature_url: string | null;
   invoice_sent_at?: string | null;
   invoice_sent_to_email?: string | null;
   invoice_number?: string | null;
   created_at: string;
-  weekly_statement: {
-    week_number: number;
-    year: number;
-    week_start: string;
-    week_end: string;
-    project: {
-      name: string;
-    };
-  };
 }
 
 interface WorkOrderListProps {
@@ -62,6 +47,12 @@ const WorkOrderList = ({ onSelectWorkOrder, initialFilter = 'SENT' }: WorkOrderL
   const [error, setError] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<'SENT' | 'APPROVED' | 'REJECTED' | 'INVOICED' | 'ALL'>(initialFilter);
 
+  // Memoize client IDs to prevent infinite re-renders
+  const clientAccessIds = useMemo(
+    () => clientAccess.map(c => c.client_id),
+    [clientAccess.length] // Only re-compute when count changes
+  );
+
   // Keep internal filter in sync with parent-provided initialFilter
   useEffect(() => {
     setStatusFilter(initialFilter);
@@ -69,7 +60,7 @@ const WorkOrderList = ({ onSelectWorkOrder, initialFilter = 'SENT' }: WorkOrderL
 
   useEffect(() => {
     fetchWorkOrders();
-  }, [statusFilter, clientAccess]);
+  }, [statusFilter, clientAccessIds]);
 
   const fetchWorkOrders = async () => {
     setLoading(true);
@@ -91,8 +82,8 @@ const WorkOrderList = ({ onSelectWorkOrder, initialFilter = 'SENT' }: WorkOrderL
     try {
       console.log('[WorkOrderList] Step 1: Get accessible client IDs');
       console.log('[WorkOrderList] clientAccess data:', clientAccess);
-      // Get client IDs that this user has access to
-      const accessibleClientIds = clientAccess.map(access => access.client_id);
+      // Use memoized client IDs to prevent re-render loop
+      const accessibleClientIds = clientAccessIds;
       console.log('[WorkOrderList] accessibleClientIds:', accessibleClientIds);
 
       if (accessibleClientIds.length === 0) {
@@ -113,26 +104,11 @@ const WorkOrderList = ({ onSelectWorkOrder, initialFilter = 'SENT' }: WorkOrderL
           status,
           weekly_statement_id,
           client_id,
-          total_costs,
-          btw_percentage,
-          btw_amount,
-          total_including_btw,
+          total_amount,
           sent_at,
-          expiry_date,
           approved_at,
           rejected_at,
-          rejection_reason,
-          signature_url,
-          created_at,
-          weekly_statements!inner(
-            week_number,
-            year,
-            week_start,
-            week_end,
-            projects!inner(
-              name
-            )
-          )
+          created_at
         `)
         .in('client_id', accessibleClientIds);
 
@@ -183,22 +159,8 @@ const WorkOrderList = ({ onSelectWorkOrder, initialFilter = 'SENT' }: WorkOrderL
         console.log('[WorkOrderList] All work orders for accessible clients:', debugQuery.data);
       }
 
-      // Transform the nested data structure
-      const transformedData = data?.map(wo => ({
-        ...wo,
-        weekly_statement: {
-          week_number: (wo.weekly_statements as any)?.week_number,
-          year: (wo.weekly_statements as any)?.year,
-          week_start: (wo.weekly_statements as any)?.week_start,
-          week_end: (wo.weekly_statements as any)?.week_end,
-          project: {
-            name: (wo.weekly_statements as any)?.projects?.name || 'Onbekend',
-          },
-        },
-      })) || [];
-
       console.log('[WorkOrderList] Step 6: Setting work orders state');
-      setWorkOrders(transformedData);
+      setWorkOrders(data || []);
     } catch (err: any) {
       console.error('[WorkOrderList] Error fetching work orders:', err);
 
@@ -383,18 +345,17 @@ const WorkOrderList = ({ onSelectWorkOrder, initialFilter = 'SENT' }: WorkOrderL
                         <FileText className="h-4 w-4 text-primary" aria-hidden="true" />
                         <span className="font-semibold">{workOrder.work_order_number}</span>
                         <span className="text-sm text-muted-foreground">
-                          • Week {workOrder.weekly_statement.week_number} - {workOrder.weekly_statement.year}
+                          • Werkorder
                         </span>
                       </div>
                       <div className="flex items-center gap-2 text-sm text-muted-foreground mb-1">
                         <Building2 className="h-3 w-3" aria-hidden="true" />
-                        <span>{workOrder.weekly_statement.project.name}</span>
+                        <span>Project informatie</span>
                       </div>
                       <div className="flex items-center gap-2 text-sm text-muted-foreground">
                         <Calendar className="h-3 w-3" aria-hidden="true" />
                         <span>
-                          {format(new Date(workOrder.weekly_statement.week_start), 'd MMM', { locale: nl })} -{' '}
-                          {format(new Date(workOrder.weekly_statement.week_end), 'd MMM yyyy', { locale: nl })}
+                          {format(new Date(workOrder.created_at), 'd MMM yyyy', { locale: nl })}
                         </span>
                       </div>
                     </div>
@@ -422,7 +383,7 @@ const WorkOrderList = ({ onSelectWorkOrder, initialFilter = 'SENT' }: WorkOrderL
                         <span>Totaal incl. BTW</span>
                       </div>
                       <div className="text-lg font-bold text-primary">
-                        {formatCurrency(workOrder.total_including_btw)}
+                        {formatCurrency(workOrder.total_amount)}
                       </div>
                     </div>
                   </div>
