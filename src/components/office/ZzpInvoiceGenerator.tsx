@@ -13,12 +13,8 @@ import { Input } from '@/components/ui/input';
 
 interface ZzpStaff {
   id: string;
-  full_name: string;
+  name: string;
   email: string | null;
-  zzp_company_name: string | null;
-  zzp_kvk: string | null;
-  zzp_btw: string | null;
-  zzp_iban: string | null;
 }
 
 interface ZzpTimeEntry {
@@ -53,10 +49,10 @@ const ZzpInvoiceGenerator = ({ onSuccess }: { onSuccess?: () => void }) => {
     try {
       const { data, error } = await supabase
         .from('staff')
-        .select('id, full_name, email, zzp_company_name, zzp_kvk, zzp_btw, zzp_iban')
-        .or('zzp.eq.true,zzp.eq.\'true\'')
-        .eq('active', true)
-        .order('full_name');
+        .select('id, name, email')
+        .eq('zzp', true)
+        .eq('is_active', true)
+        .order('name');
 
       if (error) throw error;
       setZzpStaff(data || []);
@@ -147,7 +143,7 @@ const ZzpInvoiceGenerator = ({ onSuccess }: { onSuccess?: () => void }) => {
           staff_id,
           function_id,
           hours_decimal,
-          function:functions(label)
+          function:functions(name)
         `)
         .in('timesheet_id', timesheetIds)
         .eq('staff_id', selectedStaff);
@@ -256,11 +252,8 @@ const ZzpInvoiceGenerator = ({ onSuccess }: { onSuccess?: () => void }) => {
 
       // Create staff snapshot
       const staffSnapshot = {
-        name: staff.full_name,
-        company: staff.zzp_company_name,
-        kvk: staff.zzp_kvk,
-        btw: staff.zzp_btw,
-        iban: staff.zzp_iban,
+        name: staff.name,
+        company: staff.name, // Using staff name as company name
       };
 
       // Get current user for created_by
@@ -373,7 +366,7 @@ const ZzpInvoiceGenerator = ({ onSuccess }: { onSuccess?: () => void }) => {
               <SelectContent>
                 {zzpStaff.map((staff) => (
                   <SelectItem key={staff.id} value={staff.id}>
-                    {staff.zzp_company_name || staff.full_name}
+                    {staff.name}
                   </SelectItem>
                 ))}
               </SelectContent>

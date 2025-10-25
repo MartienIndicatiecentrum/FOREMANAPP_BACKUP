@@ -127,7 +127,7 @@ const ClientPortal = () => {
           <div className="flex items-center gap-4">
             <div className="hidden sm:flex items-center gap-2 text-sm">
               <User className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
-              <span className="font-medium">{profile?.full_name || user.email}</span>
+              <span className="font-medium">{profile?.name || user.email}</span>
               {profile?.job_title && (
                 <span className="text-muted-foreground">• {profile.job_title}</span>
               )}
@@ -163,7 +163,7 @@ const ClientPortal = () => {
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <User className="h-5 w-5" aria-hidden="true" />
-              Welkom, {profile?.full_name || user.email}
+              Welkom, {profile?.name || user.email}
             </CardTitle>
             <CardDescription>
               Bekijk en keur opdrachtbonnen goed vanuit dit portal

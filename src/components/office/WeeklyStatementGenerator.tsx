@@ -85,7 +85,7 @@ const WeeklyStatementGenerator = ({ onSuccess, preFill, onClearPreFill }: Weekly
           name,
           client:clients(name)
         `)
-        .eq('active', true)
+        .eq('is_active', true)
         .order('name');
 
       if (error) throw error;
@@ -147,9 +147,9 @@ const WeeklyStatementGenerator = ({ onSuccess, preFill, onClearPreFill }: Weekly
           date,
           status,
           location_id,
-          foreman:staff!timesheets_foreman_id_fkey(full_name),
+          foreman:staff!timesheets_foreman_id_fkey(name),
           timesheet_entries!timesheet_entries_timesheet_id_fkey(
-            hours_decimal
+            regular_hours
           )
         `)
         .in('location_id', locationIds)
@@ -170,7 +170,7 @@ const WeeklyStatementGenerator = ({ onSuccess, preFill, onClearPreFill }: Weekly
 
       const preview: TimesheetPreview[] = (timesheets || []).map((ts: any) => {
         const totalHours = ts.timesheet_entries?.reduce(
-          (sum: number, entry: any) => sum + (entry.hours_decimal || 0),
+          (sum: number, entry: any) => sum + (entry.regular_hours || 0),
           0
         ) || 0;
 
@@ -178,7 +178,7 @@ const WeeklyStatementGenerator = ({ onSuccess, preFill, onClearPreFill }: Weekly
           id: ts.id,
           date: ts.date,
           status: ts.status,
-          foreman_name: ts.foreman?.full_name || 'Onbekend',
+          foreman_name: ts.foreman?.name || 'Onbekend',
           location_name: locationMap.get(ts.location_id) || 'Onbekend',
           total_hours: totalHours,
           total_entries: ts.timesheet_entries?.length || 0,
@@ -384,7 +384,7 @@ const WeeklyStatementGenerator = ({ onSuccess, preFill, onClearPreFill }: Weekly
       for (const timesheet of timesheetsWithData) {
         if (timesheet.timesheet_entries && Array.isArray(timesheet.timesheet_entries)) {
           for (const entry of timesheet.timesheet_entries) {
-            totalHours += entry.hours_decimal || 0;
+            totalHours += entry.regular_hours || 0;
 
             // Fetch rate for this function
             if (entry.function_id) {
@@ -403,7 +403,7 @@ const WeeklyStatementGenerator = ({ onSuccess, preFill, onClearPreFill }: Weekly
                 if (rateError) {
                   console.warn('Failed to fetch rate for entry:', rateError);
                 } else if (rate) {
-                  totalStaffCosts += (entry.hours_decimal || 0) * rate;
+                  totalStaffCosts += (entry.regular_hours || 0) * rate;
                 }
               } catch (err) {
                 console.warn('Failed to fetch rate for entry:', err);
@@ -462,10 +462,72 @@ const WeeklyStatementGenerator = ({ onSuccess, preFill, onClearPreFill }: Weekly
 
       if (statementError) throw statementError;
 
-      toast({
-        title: 'Afrekenstaat aangemaakt',
-        description: `Afrekenstaat voor week ${weekNum} is succesvol aangemaakt`,
-      });
+      // ========================================
+      // AUTO-GENERATE WORK ORDER FROM STATEMENT
+      // ========================================
+      try {
+        // Get the next work order number
+        const { data: maxWorkOrder } = await supabase
+          .from('work_orders')
+          .select('work_order_number')
+          .order('created_at', { ascending: false })
+          .limit(1)
+          .single();
+
+        const nextWorkOrderNumber = maxWorkOrder && maxWorkOrder.work_order_number
+          ? (parseInt(maxWorkOrder.work_order_number) + 1).toString()
+          : '10001';
+
+        // Get client_id from project
+        const { data: project } = await supabase
+          .from('projects')
+          .select('client_id')
+          .eq('id', projectId)
+          .single();
+
+        if (!project) {
+          console.error('Failed to fetch project for work order generation');
+          throw new Error('Project niet gevonden voor werkbon aanmaken');
+        }
+
+        // Calculate BTW
+        const btwAmount = totalCosts * 0.21; // 21% BTW
+
+        // Create work order linked to this weekly statement
+        const { data: workOrder, error: workOrderError } = await supabase
+          .from('work_orders')
+          .insert({
+            work_order_number: nextWorkOrderNumber,
+            weekly_statement_id: statement.id,
+            client_id: project.client_id,
+            project_id: projectId,
+            total_costs: totalCosts,
+            btw_amount: btwAmount,
+            status: 'DRAFT',
+          })
+          .select()
+          .single();
+
+        if (workOrderError) {
+          console.error('Work order creation failed:', workOrderError);
+          throw new Error(`Werkbon kon niet worden aangemaakt: ${workOrderError.message}`);
+        }
+
+        console.log('✅ Work order auto-generated:', workOrder.work_order_number);
+
+        toast({
+          title: 'Afrekenstaat en Werkbon aangemaakt',
+          description: `Afrekenstaat voor week ${weekNum} en werkbon ${nextWorkOrderNumber} zijn succesvol aangemaakt`,
+        });
+      } catch (workOrderErr: any) {
+        console.error('Work order generation error:', workOrderErr);
+        // Don't fail the entire operation, but warn the user
+        toast({
+          title: 'Waarschuwing',
+          description: `Afrekenstaat is aangemaakt, maar werkbon generatie mislukt: ${workOrderErr.message}`,
+          variant: 'destructive',
+        });
+      }
 
       // Reset form
       setProjectId('');

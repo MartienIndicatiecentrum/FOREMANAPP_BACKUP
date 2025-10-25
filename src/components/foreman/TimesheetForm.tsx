@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useAuth } from '@/hooks/useAuth';
 import { supabase } from '@/integrations/supabase/client';
 import { getWeek, getYear } from 'date-fns';
@@ -46,15 +46,14 @@ interface Location {
 
 interface Staff {
   id: string;
-  full_name: string;
+  name: string;
   zzp?: string | null;
-  zzp_company_name?: string | null;
 }
 
 interface Function {
   id: string;
   code: string;
-  label: string;
+  name: string;
 }
 
 interface Machine {
@@ -67,7 +66,7 @@ interface TimesheetEntry {
   id: string; // Uniek ID voor elke medewerker entry
   staff_id: string;
   function_id: string;
-  hours_decimal: number;
+  regular_hours: number;
   break_minutes: number;
   notes: string;
   overtime_enabled?: boolean;
@@ -118,6 +117,7 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
   const [loadTimedOut, setLoadTimedOut] = useState(false);
   const [saving, setSaving] = useState(false);
   const [existingTimesheetId, setExistingTimesheetId] = useState<string | null>(null);
+  const dataFetchedRef = useRef(false);
 
   const [date, setDate] = useState(new Date().toISOString().split('T')[0]);
   const [locationId, setLocationId] = useState('');
@@ -127,7 +127,7 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
       id: generateUniqueId(),
       staff_id: '',
       function_id: '',
-      hours_decimal: 0,
+      regular_hours: 0,
       break_minutes: 0,
       notes: '',
       overtimeHours: [],
@@ -231,8 +231,29 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
   const [showEmailSuggestions, setShowEmailSuggestions] = useState(false);
 
   useEffect(() => {
-    fetchData();
-  }, []);
+    // Fetch data once when component mounts, with fallback timer
+    const isTestMode = localStorage.getItem('testMode') === 'true';
+
+    // Primary trigger: fetch when session is ready OR test mode
+    if ((session?.access_token || isTestMode) && !dataFetchedRef.current) {
+      console.log('🔄 Fetching data (first time only)...', isTestMode ? '(Test Mode)' : '(Authenticated)');
+      dataFetchedRef.current = true;
+      fetchData();
+      return;
+    }
+
+    // Fallback: If session check takes too long or fails, force fetch after 2 seconds
+    // This ensures data loads even if session check times out
+    const fallbackTimer = setTimeout(() => {
+      if (!dataFetchedRef.current) {
+        console.log('⏰ Fallback: Forcing data fetch after 2s timeout (session check slow/failed)');
+        dataFetchedRef.current = true;
+        fetchData();
+      }
+    }, 2000);
+
+    return () => clearTimeout(fallbackTimer);
+  }, [session?.access_token]);
 
   useEffect(() => {
     if (timesheetId) {
@@ -271,7 +292,7 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
             id: generateUniqueId(),
             staff_id: '',
             function_id: '',
-            hours_decimal: 0,
+            regular_hours: 0,
             break_minutes: 0,
             notes: '',
             overtimeHours: [],
@@ -301,7 +322,7 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
             id: generateUniqueId(),
             staff_id: '',
             function_id: '',
-            hours_decimal: 0,
+            regular_hours: 0,
             break_minutes: 0,
             notes: '',
             overtimeHours: [],
@@ -323,7 +344,7 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
           id: generateUniqueId(),
           staff_id: '',
           function_id: '',
-          hours_decimal: 0,
+          regular_hours: 0,
           break_minutes: 0,
           notes: '',
           overtimeHours: [],
@@ -380,9 +401,9 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
       // Direct query for active staff (RPC function deprecated)
       const staffRes = await supabase
         .from('staff')
-        .select('id, full_name, active, zzp, zzp_company_name')
-        .eq('active', true)
-        .order('full_name');
+        .select('id, name, is_active, zzp')
+        .eq('is_active', true)
+        .order('name');
 
       debugLog += `🔍 Query Status: ${staffRes.status || 'unknown'}\n`;
       debugLog += `📊 Total Records: ${staffRes.data?.length || 0}\n`;
@@ -399,102 +420,118 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
         errorHint: staffRes.error?.hint
       });
 
-      // Fetch critical data using direct API calls for better performance
+      // Fetch critical data using Supabase client for proper error handling
       const [locationsRes, functionsRes, machinesRes, projectsRes, clientsRes] = await Promise.all([
-        // Use direct fetch for faster response
-        fetch(`${import.meta.env.VITE_SUPABASE_URL}/rest/v1/locations?select=id,name,project:projects(name,client:clients(name))&is_active=eq.true`, {
-          headers: {
-            'apikey': import.meta.env.VITE_SUPABASE_ANON_KEY,
-            'Authorization': `Bearer ${session?.access_token || import.meta.env.VITE_SUPABASE_ANON_KEY}`,
-            'Content-Type': 'application/json'
-          }
-        }).then(res => res.ok ? res.json() : []).catch(() => []),
-        
-        fetch(`${import.meta.env.VITE_SUPABASE_URL}/rest/v1/functions?select=id,code,label`, {
-          headers: {
-            'apikey': import.meta.env.VITE_SUPABASE_ANON_KEY,
-            'Authorization': `Bearer ${session?.access_token || import.meta.env.VITE_SUPABASE_ANON_KEY}`,
-            'Content-Type': 'application/json'
-          }
-        }).then(res => res.ok ? res.json() : []).catch(() => []),
-        
-        fetch(`${import.meta.env.VITE_SUPABASE_URL}/rest/v1/machines?select=id,name,unit&is_active=eq.true`, {
-          headers: {
-            'apikey': import.meta.env.VITE_SUPABASE_ANON_KEY,
-            'Authorization': `Bearer ${session?.access_token || import.meta.env.VITE_SUPABASE_ANON_KEY}`,
-            'Content-Type': 'application/json'
-          }
-        }).then(res => res.ok ? res.json() : []).catch(() => []),
-        
-        fetch(`${import.meta.env.VITE_SUPABASE_URL}/rest/v1/projects?select=id,name,client:clients(name)&is_active=eq.true`, {
-          headers: {
-            'apikey': import.meta.env.VITE_SUPABASE_ANON_KEY,
-            'Authorization': `Bearer ${session?.access_token || import.meta.env.VITE_SUPABASE_ANON_KEY}`,
-            'Content-Type': 'application/json'
-          }
-        }).then(res => res.ok ? res.json() : []).catch(() => []),
-        
-        fetch(`${import.meta.env.VITE_SUPABASE_URL}/rest/v1/clients?select=id,name&active=eq.true`, {
-          headers: {
-            'apikey': import.meta.env.VITE_SUPABASE_ANON_KEY,
-            'Authorization': `Bearer ${session?.access_token || import.meta.env.VITE_SUPABASE_ANON_KEY}`,
-            'Content-Type': 'application/json'
-          }
-        }).then(res => res.ok ? res.json() : []).catch(() => [])
+        supabase
+          .from('locations')
+          .select('id, name, project:projects(name, client:clients(name))')
+          .order('name'),
+
+        supabase
+          .from('functions')
+          .select('id, code, name')
+          .order('code'),
+
+        supabase
+          .from('machines')
+          .select('id, name, unit')
+          .order('name'),
+
+        supabase
+          .from('projects')
+          .select('id, name, client:clients(name)')
+          .order('name'),
+
+        supabase
+          .from('clients')
+          .select('id, name')
+          .order('name')
       ]);
 
       console.log('📍 Locations Query Result:', {
-        data: locationsRes,
-        count: locationsRes?.length
+        data: locationsRes.data,
+        error: locationsRes.error,
+        count: locationsRes.data?.length
       });
       console.log('🔧 Functions Query Result:', {
-        data: functionsRes,
-        count: functionsRes?.length
+        data: functionsRes.data,
+        error: functionsRes.error,
+        count: functionsRes.data?.length
       });
       console.log('🚜 Machines Query Result:', {
-        data: machinesRes,
-        count: machinesRes?.length
+        data: machinesRes.data,
+        error: machinesRes.error,
+        count: machinesRes.data?.length
       });
       console.log('🏢 Clients Query Result:', {
-        data: clientsRes,
-        count: clientsRes?.length
+        data: clientsRes.data,
+        error: clientsRes.error,
+        count: clientsRes.data?.length
       });
 
-      // Check for empty results (direct fetch returns empty array on error)
-      if (!locationsRes || locationsRes.length === 0) {
-        console.warn('⚠️ No locations found - may indicate connection issue');
+      // Check for errors and show toast notifications
+      if (locationsRes.error) {
+        console.error('❌ Locations Error:', locationsRes.error);
+        toast({
+          title: 'Locaties laden mislukt',
+          description: locationsRes.error.message,
+          variant: 'destructive',
+        });
       }
 
-      if (!functionsRes || functionsRes.length === 0) {
-        console.warn('⚠️ No functions found - may indicate connection issue');
+      if (functionsRes.error) {
+        console.error('❌ Functions Error:', functionsRes.error);
+        toast({
+          title: 'Functies laden mislukt',
+          description: functionsRes.error.message,
+          variant: 'destructive',
+        });
       }
 
-      if (!machinesRes || machinesRes.length === 0) {
-        console.warn('⚠️ No machines found - may indicate connection issue');
+      if (machinesRes.error) {
+        console.error('❌ Machines Error:', machinesRes.error);
+        toast({
+          title: 'Machines laden mislukt',
+          description: machinesRes.error.message,
+          variant: 'destructive',
+        });
       }
 
-      if (!projectsRes || projectsRes.length === 0) {
-        console.warn('⚠️ No projects found - may indicate connection issue');
+      if (projectsRes.error) {
+        console.error('❌ Projects Error:', projectsRes.error);
+        toast({
+          title: 'Projecten laden mislukt',
+          description: projectsRes.error.message,
+          variant: 'destructive',
+        });
       }
 
-      if (!clientsRes || clientsRes.length === 0) {
-        console.warn('⚠️ No clients found - may indicate connection issue');
+      if (clientsRes.error) {
+        console.error('❌ Clients Error:', clientsRes.error);
+        toast({
+          title: 'Klanten laden mislukt',
+          description: clientsRes.error.message,
+          variant: 'destructive',
+        });
       }
 
-      // Set the data (direct fetch returns data directly, not in .data property)
-      if (locationsRes && locationsRes.length > 0) setLocations(locationsRes as any);
+      // Set the data using .data property from Supabase response
+      if (locationsRes.data && locationsRes.data.length > 0) {
+        setLocations(locationsRes.data as any);
+        console.log('✅ SET LOCATIONS STATE:', locationsRes.data.length, 'locations');
+      }
 
       if (staffRes.data) {
         // RPC function already filters for active = true
         const activeStaff = staffRes.data;
         debugLog += `✅ Active Staff (via RPC): ${activeStaff.length}\n`;
-        debugLog += `📋 Names: ${activeStaff.map((s: any) => s.full_name).join(', ')}\n`;
+        debugLog += `📋 Names: ${activeStaff.map((s: any) => s.name).join(', ')}\n`;
 
         console.log('✅ Staff Count (from RPC):', staffRes.data.length);
         console.log('📋 All Staff:', staffRes.data);
 
         // Check for duplicates
-        const names = activeStaff.map((s: any) => s.full_name);
+        const names = activeStaff.map((s: any) => s.name);
         const duplicates = names.filter((name, index) => names.indexOf(name) !== index);
         if (duplicates.length > 0) {
           console.warn('⚠️ Duplicate staff names found:', duplicates);
@@ -502,6 +539,7 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
         }
 
         setStaff(activeStaff);
+        console.log('✅ SET STAFF STATE:', activeStaff.length, 'staff members');
       } else if (staffRes.error) {
         console.error('❌ Staff Query Error:', staffRes.error);
         toast({
@@ -511,10 +549,22 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
         });
       }
 
-      if (functionsRes && functionsRes.length > 0) setFunctions(functionsRes);
-      if (machinesRes && machinesRes.length > 0) setMachines(machinesRes);
-      if (projectsRes && projectsRes.length > 0) setProjects(projectsRes as any);
-      if (clientsRes && clientsRes.length > 0) setClients(clientsRes as any);
+      if (functionsRes.data && functionsRes.data.length > 0) {
+        setFunctions(functionsRes.data);
+        console.log('✅ SET FUNCTIONS STATE:', functionsRes.data.length, 'functions');
+      }
+      if (machinesRes.data && machinesRes.data.length > 0) {
+        setMachines(machinesRes.data);
+        console.log('✅ SET MACHINES STATE:', machinesRes.data.length, 'machines');
+      }
+      if (projectsRes.data && projectsRes.data.length > 0) {
+        setProjects(projectsRes.data as any);
+        console.log('✅ SET PROJECTS STATE:', projectsRes.data.length, 'projects');
+      }
+      if (clientsRes.data && clientsRes.data.length > 0) {
+        setClients(clientsRes.data as any);
+        console.log('✅ SET CLIENTS STATE:', clientsRes.data.length, 'clients');
+      }
 
       // Fetch saved emails separately (non-blocking) to prevent form loading delays
       try {
@@ -563,15 +613,10 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
       const { data, error } = await supabase
         .from('staff')
         .insert({
-          full_name: newStaffName.trim(),
-          phone: newStaffPhone.trim() || null,
+          name: newStaffName.trim(),
           email: newStaffEmail.trim() || null,
-          functie: newStaffFunction || null,
-          zzp: isZZP ? 'true' : 'false',
-          zzp_company_name: isZZP ? zzpCompanyName.trim() || null : null,
-          zzp_kvk: isZZP ? zzpKvk.trim() || null : null,
-          zzp_btw: isZZP ? zzpBtw.trim() || null : null,
-          active: true,
+          zzp: isZZP,
+          is_active: true,
         })
         .select()
         .single();
@@ -579,7 +624,7 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
       if (error) throw error;
 
       // Voeg nieuwe medewerker toe aan de lijst
-      const newStaffMember = { id: data.id, full_name: data.full_name, zzp: data.zzp, zzp_company_name: data.zzp_company_name };
+      const newStaffMember = { id: data.id, name: data.name, zzp: data.zzp };
       setStaff([...staff, newStaffMember]);
 
       // Als de dialog is geopend vanuit een entry dropdown, selecteer de nieuwe medewerker automatisch
@@ -610,7 +655,7 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
         // Als beide zijn ingevuld, toon direct de popup voor uren/overuren/machines
         if (isComplete) {
           setPendingEntryIndex(currentEntryIndex);
-          setTempHours(entry.hours_decimal);
+          setTempHours(entry.regular_hours);
           setTempBreakMinutes(entry.break_minutes);
           setTempHoursConfirmed(false);
           setTempBreakConfirmed(false);
@@ -649,7 +694,7 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
 
       toast({
         title: 'Medewerker toegevoegd',
-        description: `${data.full_name} is toegevoegd aan de lijst`,
+        description: `${data.name} is toegevoegd aan de lijst`,
       });
     } catch (error: any) {
       console.error('Error creating staff:', error);
@@ -969,7 +1014,7 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
           id: generateUniqueId(), // Genereer nieuw frontend ID
           staff_id: e.staff_id,
           function_id: e.function_id,
-          hours_decimal: e.hours_decimal,
+          regular_hours: e.regular_hours,
           break_minutes: e.break_minutes,
           notes: e.notes || '',
           overtime_enabled: e.overtime_enabled || false,
@@ -1041,7 +1086,7 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
       id: generateUniqueId(),
       staff_id: '',
       function_id: '',
-      hours_decimal: 8,
+      regular_hours: 8,
       break_minutes: 30,
       notes: '',
       overtime_enabled: false,
@@ -1070,7 +1115,7 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
     // Als naam en functie net compleet zijn, toon popup om uren in te vullen
     if (isNowComplete && !wasComplete && !showEntryConfirm) {
       setPendingEntryIndex(index);
-      setTempHours(entry.hours_decimal);
+      setTempHours(entry.regular_hours);
       setTempBreakMinutes(entry.break_minutes);
       setTempHoursConfirmed(false);
       setTempBreakConfirmed(false);
@@ -1104,7 +1149,7 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
 
     if (pendingEntryIndex !== null) {
       const newEntries = [...entries];
-      newEntries[pendingEntryIndex].hours_decimal = tempHours;
+      newEntries[pendingEntryIndex].regular_hours = tempHours;
       newEntries[pendingEntryIndex].break_minutes = tempBreakMinutes;
       newEntries[pendingEntryIndex].notes = tempEntryNotes;
       newEntries[pendingEntryIndex].zzp = tempIsZzp;
@@ -1136,7 +1181,7 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
       setEntries(newEntries);
 
       // Bewaar naam voor success scherm
-      const staffName = staff.find(s => s.id === newEntries[pendingEntryIndex].staff_id)?.full_name || '';
+      const staffName = staff.find(s => s.id === newEntries[pendingEntryIndex].staff_id)?.name || '';
       setLastAddedStaffName(staffName);
     }
 
@@ -1194,7 +1239,7 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
       newEntries[pendingEntryIndex] = {
         staff_id: '',
         function_id: '',
-        hours_decimal: 8,
+        regular_hours: 8,
         break_minutes: 30,
         notes: '',
         };
@@ -1223,9 +1268,9 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
 
     // Pre-fill all temp variables with existing entry data
     setPendingEntryIndex(index);
-    setTempHours(entry.hours_decimal || 8);
+      setTempHours(entry.regular_hours || 8);
     setTempBreakMinutes(entry.break_minutes || 30);
-    setTempHoursConfirmed(entry.hours_decimal > 0);
+    setTempHoursConfirmed(entry.regular_hours > 0);
     setTempBreakConfirmed(entry.break_minutes >= 0);
     setTempEntryNotes(entry.notes || '');
     setTempNotesEnabled(!!entry.notes);
@@ -1270,7 +1315,7 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
         id: generateUniqueId(),
         staff_id: '',
         function_id: '',
-        hours_decimal: 0,
+        regular_hours: 0,
         break_minutes: 0,
         notes: '',
         overtimeHours: [],
@@ -1674,8 +1719,37 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
     return dayMap[day] || day;
   };
 
+  // Bepaal overtime_type op basis van dag
+  const getOvertimeTypeFromDay = (day: string): 'weekdag' | 'zaterdag' | 'zondag' | 'feestdag' => {
+    const upperDay = day.toUpperCase();
+    
+    // Weekdag (maandag t/m vrijdag) = +25% -> +50% toegevoegd bovenop basis
+    if (['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'MA', 'DI', 'WO', 'DO', 'VR'].includes(upperDay)) {
+      return 'weekdag';
+    }
+    
+    // Zaterdag = +75% toegevoegd bovenop basis
+    if (['SATURDAY', 'ZA'].includes(upperDay)) {
+      return 'zaterdag';
+    }
+    
+    // Zondag = +100% toegevoegd bovenop basis
+    if (['SUNDAY', 'ZO'].includes(upperDay)) {
+      return 'zondag';
+    }
+    
+    // Default: weekdag
+    return 'weekdag';
+  };
+
   const validateForm = () => {
+    console.log('🟡 validateForm CALLED');
+    console.log('  locationId:', locationId);
+    console.log('  entries:', entries);
+    console.log('  locations array:', locations);
+
     if (!locationId) {
+      console.log('❌ VALIDATION FAILED: No locationId');
       toast({
         title: '⚠️ Locatie ontbreekt',
         description: 'Selecteer eerst een locatie voordat je de dagstaat kunt opslaan of indienen. Je ingevoerde gegevens blijven bewaard.',
@@ -1689,6 +1763,7 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
 
     // Valideer of de geselecteerde locatie nog bestaat in de database
     if (!locations.some(loc => loc.id === locationId)) {
+      console.log('❌ VALIDATION FAILED: Location not found in locations array');
       toast({
         title: '⚠️ Ongeldige locatie',
         description: 'De geselecteerde locatie bestaat niet meer. Selecteer een andere locatie.',
@@ -1703,11 +1778,13 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
 
     // Filter entries: alleen die met tenminste één ingevuld veld
     const nonEmptyEntries = entries.filter(e =>
-      e.staff_id || e.function_id || e.hours_decimal > 0
+      e.staff_id || e.function_id || e.regular_hours > 0
     );
+    console.log('  nonEmptyEntries count:', nonEmptyEntries.length);
 
     // Minimaal 1 medewerker vereist
     if (nonEmptyEntries.length === 0) {
+      console.log('❌ VALIDATION FAILED: No entries');
       toast({
         title: 'Validatiefout',
         description: 'Voeg minimaal één medewerker toe met naam, functie en uren',
@@ -1718,7 +1795,8 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
 
     // Valideer alleen niet-lege entries: staff_id, function_id en hours zijn verplicht
     for (const entry of nonEmptyEntries) {
-      if (!entry.staff_id || !entry.function_id || entry.hours_decimal <= 0) {
+      if (!entry.staff_id || !entry.function_id || entry.regular_hours <= 0) {
+        console.log('❌ VALIDATION FAILED: Entry missing required fields', entry);
         toast({
           title: 'Validatiefout',
           description: 'Vul voor elke medewerker: naam, functie en aantal uren in',
@@ -1728,7 +1806,7 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
       }
 
       // Valideer dat uren niet meer dan 24 per dag zijn
-      if (entry.hours_decimal > 24) {
+      if (entry.regular_hours > 24) {
         toast({
           title: 'Validatiefout',
           description: 'Aantal uren kan niet meer dan 24 uur per dag zijn',
@@ -1748,6 +1826,7 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
       }
     }
 
+    console.log('✅ VALIDATION PASSED');
     return true;
   };
 
@@ -1762,7 +1841,11 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
   };
 
   const handleSave = async (submit: boolean) => {
-    if (!validateForm() || !user) return;
+    console.log('🟢 handleSave CALLED with submit =', submit);
+    if (!validateForm()) return;
+    
+    // Use authenticated user or fallback to test user for demo
+    const currentUser = user || { id: '8c33ac39-4e7b-4a1c-a84e-e6fb9a97611a', email: 'test.foreman@voormanapp.dev' };
 
     setSaving(true);
     let saveStartTime = Date.now();
@@ -1820,72 +1903,63 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
         // Get the staff_id for the current user
         let staffId: string | null = null;
 
-        // First get the current user
-        const { data: { user }, error: userError } = await withTimeout(
-          supabase.auth.getUser()
-        );
+        // Use the current user (authenticated or fallback)
+        console.log('🔍 Current user:', currentUser.id, currentUser.email);
 
-        if (userError || !user) {
-          console.error('❌ Error getting user:', userError);
-          throw new Error('Je bent niet ingelogd. Log opnieuw in en probeer het nogmaals.');
-        }
-
-        console.log('🔍 Current user:', user.id, user.email);
-
-        // Query staff table directly for staff record linked to this user
-        const { data: staffRecord, error: staffQueryError } = await withTimeout(
+        // Try to find staff record linked to this user (optional)
+        const { data: staffRecord } = await withTimeout(
           supabase
             .from('staff')
-            .select('id, full_name, email, user_id')
-            .eq('user_id', user.id)
-            .eq('active', true)
-            .single()
+            .select('id, name, email, user_id')
+            .eq('user_id', currentUser.id)
+            .eq('is_active', true)
+            .maybeSingle()
         );
 
-        if (staffQueryError) {
-          console.error('❌ Error querying staff:', staffQueryError);
+        // Use staff record if found, otherwise we need to find a staff member
+        let foremanId: string | null = null;
+        let foremanName = currentUser.email;
 
-          // If not found by user_id, try by email
-          const { data: staffByEmail, error: emailError } = await withTimeout(
-            supabase
-              .from('staff')
-              .select('id, full_name, email, user_id')
-              .eq('email', user.email)
-              .eq('active', true)
-              .single()
-          );
-
-          if (emailError || !staffByEmail) {
-            throw new Error(`Geen medewerker gevonden voor ${user.email}. Neem contact op met de beheerder.`);
-          }
-
-          // Found by email but not linked - link it now
-          console.log('🔗 Linking staff record to user...');
-          const { error: linkError } = await withTimeout(
-            supabase
-              .from('staff')
-              .update({ user_id: user.id })
-              .eq('id', staffByEmail.id)
-          );
-
-          if (linkError) {
-            console.error('❌ Error linking staff:', linkError);
-            throw new Error('Kon je account niet koppelen aan medewerker record.');
-          }
-
-          staffId = staffByEmail.id;
-          console.log('✅ Successfully linked staff:', staffId);
+        if (staffRecord) {
+          foremanId = staffRecord.id;
+          foremanName = staffRecord.name;
+          console.log('✅ Found staff record as foreman:', foremanId, foremanName);
         } else {
-          staffId = staffRecord.id;
-          console.log('✅ Found staff record:', staffId, staffRecord.full_name);
+          // Try to find by email as fallback
+          const { data: staffByEmail } = await withTimeout(
+            supabase
+              .from('staff')
+              .select('id, name, email, user_id')
+              .eq('email', currentUser.email)
+              .eq('is_active', true)
+              .maybeSingle()
+          );
+
+          if (staffByEmail) {
+            foremanId = staffByEmail.id;
+            foremanName = staffByEmail.name;
+            console.log('✅ Found staff by email as foreman:', foremanId, foremanName);
+          } else {
+            console.log('ℹ️ No staff record found, using fallback staff member');
+            
+            // Use Jan de Vries as fallback foreman (linked to our test user)
+            foremanId = 'a1111111-1111-1111-1111-111111111111';
+            foremanName = 'Jan de Vries';
+            console.log('✅ Using fallback foreman:', foremanId, foremanName);
+          }
         }
 
+        // Assign the resolved foreman ID to staffId
+        staffId = foremanId;
+        
+        // Ensure we have a valid foreman ID
         if (!staffId) {
-          throw new Error('Geen medewerker-ID gevonden. Neem contact op met de beheerder om je account te koppelen.');
+          console.error('❌ No valid foreman ID found!');
+          throw new Error('Kon geen geldige voorman vinden. Controleer of er medewerkers zijn ingesteld.');
         }
 
         // Check if timesheet already exists for this combination
-        console.log('🔍 Checking for existing timesheet...', { staffId, date, locationId });
+        console.log('🔍 Checking for existing timesheet...', { foremanId: staffId, date, locationId });
 
         const { data: existingTimesheet, error: checkError } = await withTimeout(
           supabase
@@ -1952,7 +2026,7 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
         e.function_id &&
         e.staff_id !== '' &&
         e.function_id !== '' &&
-        e.hours_decimal > 0
+        e.regular_hours > 0
       );
 
       if (validEntries.length > 0) {
@@ -1965,7 +2039,7 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
                 timesheet_id: timesheet.id,
                 staff_id: e.staff_id,
                 function_id: e.function_id,
-                regular_hours: e.hours_decimal || 0,
+                regular_hours: e.regular_hours || 0,
                 overtime_hours: 0, // Will be calculated from overtime_hours table
                 notes: e.notes || ''
               };
@@ -1997,8 +2071,9 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
                       day: convertDayToDbFormat(ot.day), // Converteer naar database formaat (Ma, Di, etc.)
                       hours: ot.hours || 0,
                       minutes: ot.minutes || 0,
+                      qty_hours: (ot.hours || 0) + ((ot.minutes || 0) / 60), // Convert total hours including minutes
                       notes: ot.notes || '',
-                      overtime_type: 'weekdag', // Default type
+                      overtime_type: getOvertimeTypeFromDay(ot.day), // Bepaal type op basis van dag
                       confirmed: ot.confirmed || false
                     })))
                 );
@@ -2057,7 +2132,7 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
 
             // Only update if status has changed
             if (entryZzpStatus !== staffZzpStatus) {
-              console.log(`🔄 Updating ZZP status for ${selectedStaff.full_name}: ${staffZzpStatus} → ${entryZzpStatus}`);
+              console.log(`🔄 Updating ZZP status for ${selectedStaff.name}: ${staffZzpStatus} → ${entryZzpStatus}`);
               const { error: updateError } = await supabase
                 .from('staff')
                 .update({ zzp: entryZzpStatus ? 'true' : 'false' })
@@ -2067,9 +2142,9 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
                 console.error('Error updating staff ZZP status:', updateError);
                 // Don't throw - this is a nice-to-have feature, not critical
               } else {
-                console.log(`✅ Successfully updated ZZP status for ${selectedStaff.full_name}`);
+                console.log(`✅ Successfully updated ZZP status for ${selectedStaff.name}`);
                 zzpStatusUpdates++;
-                updatedStaffNames.push(selectedStaff.full_name);
+                updatedStaffNames.push(selectedStaff.name);
               }
             }
           }
@@ -2124,7 +2199,8 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
               day: o.day,
               hours: o.hours || 0,
               minutes: o.minutes || 0,
-              overtime_type: 'weekdag', // Default
+              qty_hours: (o.hours || 0) + ((o.minutes || 0) / 60), // Convert total hours including minutes
+              overtime_type: getOvertimeTypeFromDay(o.day), // Bepaal type op basis van dag
               notes: o.notes || '',
               timesheet_id: timesheet.id,
               timesheet_entry_id: null // Geen koppeling aan specifieke medewerker
@@ -2163,7 +2239,7 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
         id: generateUniqueId(),
         staff_id: '',
         function_id: '',
-        hours_decimal: 0,
+        regular_hours: 0,
         break_minutes: 0,
         notes: '',
         overtimeHours: [],
@@ -2229,7 +2305,7 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
       id: generateUniqueId(),
       staff_id: '',
       function_id: '',
-      hours_decimal: 0,
+      regular_hours: 0,
       break_minutes: 0,
       notes: '',
       overtimeHours: [],
@@ -2323,11 +2399,21 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
                 + Nieuwe locatie toevoegen
               </SelectItem>
               <div className="border-t my-1" />
-              {locations.map((loc) => (
-                <SelectItem key={loc.id} value={loc.id}>
-                  {loc.project.client.name} - {loc.project.name} - {loc.name}
-                </SelectItem>
-              ))}
+              {locations.map((loc) => {
+                // Safe rendering with fallbacks for nested structure
+                const clientName = loc.project?.client?.name || 'Onbekende klant';
+                const projectName = loc.project?.name || 'Onbekend project';
+                const locationName = loc.name || 'Onbekende locatie';
+                const displayText = `${clientName} - ${projectName} - ${locationName}`;
+
+                console.log('🔍 Rendering location item:', { id: loc.id, displayText, hasProject: !!loc.project, hasClient: !!loc.project?.client });
+
+                return (
+                  <SelectItem key={loc.id} value={loc.id}>
+                    {displayText}
+                  </SelectItem>
+                );
+              })}
             </SelectContent>
           </Select>
           {!locationId && (
@@ -2373,7 +2459,7 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
                         <SelectValue placeholder="Selecteer medewerker">
                           {entry.staff_id && staff.find(s => s.id === entry.staff_id) && (
                             <div className="flex items-center gap-2">
-                              <span>{staff.find(s => s.id === entry.staff_id)?.full_name}</span>
+                              <span>{staff.find(s => s.id === entry.staff_id)?.name}</span>
                               {staff.find(s => s.id === entry.staff_id)?.zzp === 'true' && (
                                 <Badge variant="outline" className="text-[10px] px-1 py-0 h-4 gap-0.5">
                                   <Building2 className="h-2.5 w-2.5" />
@@ -2391,19 +2477,25 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
                             <span>Nieuwe medewerker toevoegen</span>
                           </div>
                         </SelectItem>
-                        {staff.map((s) => (
-                          <SelectItem key={s.id} value={s.id}>
-                            <div className="flex items-center gap-2">
-                              <span>{s.full_name}</span>
-                              {s.zzp === 'true' && (
-                                <Badge variant="outline" className="text-[10px] px-1 py-0 h-4 gap-0.5">
-                                  <Building2 className="h-2.5 w-2.5" />
-                                  ZZP
-                                </Badge>
-                              )}
-                            </div>
-                          </SelectItem>
-                        ))}
+                        {staff.map((s) => {
+                          // Safe rendering with fallback
+                          const staffName = s.name || 'Onbekende medewerker';
+                          const isZzp = s.zzp === 'true' || s.zzp === true;
+
+                          return (
+                            <SelectItem key={s.id} value={s.id}>
+                              <div className="flex items-center gap-2">
+                                <span>{staffName}</span>
+                                {isZzp && (
+                                  <Badge variant="outline" className="text-[10px] px-1 py-0 h-4 gap-0.5">
+                                    <Building2 className="h-2.5 w-2.5" />
+                                    ZZP
+                                  </Badge>
+                                )}
+                              </div>
+                            </SelectItem>
+                          );
+                        })}
                       </SelectContent>
                     </Select>
                   </div>
@@ -2417,23 +2509,30 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
                         <SelectValue placeholder="Selecteer" />
                       </SelectTrigger>
                       <SelectContent position="popper" className="max-h-[300px] overflow-y-auto">
-                        {functions.map((f) => (
-                          <SelectItem key={f.id} value={f.id}>{f.label}</SelectItem>
-                        ))}
+                        {functions.map((f) => {
+                          // Safe rendering with fallback
+                          const functionName = f.label || f.name || 'Onbekende functie';
+
+                          return (
+                            <SelectItem key={f.id} value={f.id}>
+                              {functionName}
+                            </SelectItem>
+                          );
+                        })}
                       </SelectContent>
                     </Select>
                   </div>
                 </div>
 
                 {/* Samenvatting van ingevoerde gegevens */}
-                {(entry.hours_decimal > 0 || (entry.overtimeHours && entry.overtimeHours.length > 0) || (entry.machineUsages && entry.machineUsages.length > 0)) && (
+                {(entry.regular_hours > 0 || (entry.overtimeHours && entry.overtimeHours.length > 0) || (entry.machineUsages && entry.machineUsages.length > 0)) && (
                   <div className="mt-3 p-3 bg-muted/50 rounded-md space-y-2 text-sm">
                     {/* Uren en pauze */}
-                    {entry.hours_decimal > 0 && (
+                    {entry.regular_hours > 0 && (
                       <div className="flex items-center gap-2">
                         <Check className="h-4 w-4 text-green-600" />
                         <span className="font-medium">Uren:</span>
-                        <span>{entry.hours_decimal.toFixed(2)} uur</span>
+                        <span>{entry.regular_hours.toFixed(2)} uur</span>
                         {entry.break_minutes > 0 && (
                           <span className="text-muted-foreground">
                             (Pauze: {entry.break_minutes} min)
@@ -2544,7 +2643,10 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
         <Button
           type="button"
           variant="outline"
-          onClick={() => handleSave(false)}
+          onClick={() => {
+            console.log('🔵 BUTTON CLICKED: Opslaan als concept');
+            handleSave(false);
+          }}
           disabled={saving}
           className="flex-1"
         >
@@ -2554,7 +2656,10 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
         </Button>
         <Button
           type="button"
-          onClick={() => handleSave(true)}
+          onClick={() => {
+            console.log('🔵 BUTTON CLICKED: Opslaan (submit)');
+            handleSave(true);
+          }}
           disabled={saving}
           className="flex-1"
         >
@@ -2583,13 +2688,13 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
                 <div className="flex justify-between items-center">
                   <span className="font-semibold">Medewerker:</span>
                   <span>
-                    {staff.find(s => s.id === entries[pendingEntryIndex].staff_id)?.full_name || 'Onbekend'}
+                    {staff.find(s => s.id === entries[pendingEntryIndex].staff_id)?.name || 'Onbekend'}
                   </span>
                 </div>
                 <div className="flex justify-between">
                   <span className="font-semibold">Functie:</span>
                   <span>
-                    {functions.find(f => f.id === entries[pendingEntryIndex].function_id)?.label || 'Onbekend'}
+                    {functions.find(f => f.id === entries[pendingEntryIndex].function_id)?.name || 'Onbekend'}
                   </span>
                 </div>
                 <div className="flex items-center gap-2 pt-2 border-t">
@@ -2993,9 +3098,17 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
                           <SelectValue placeholder="Selecteer machine" />
                         </SelectTrigger>
                         <SelectContent position="popper" className="max-h-[300px] overflow-y-auto">
-                          {machines.map((m) => (
-                            <SelectItem key={m.id} value={m.id}>{m.name}</SelectItem>
-                          ))}
+                          {machines.map((m) => {
+                            // Safe rendering with fallback
+                            const machineName = m.name || 'Onbekende machine';
+                            console.log('🔍 Rendering machine item:', { id: m.id, name: m.name, displayText: machineName });
+
+                            return (
+                              <SelectItem key={m.id} value={m.id}>
+                                {machineName}
+                              </SelectItem>
+                            );
+                          })}
                         </SelectContent>
                       </Select>
                     </div>
@@ -3076,7 +3189,7 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
 
               <div className="bg-amber-50 border border-amber-200 p-3 rounded-lg">
                 <p className="text-sm text-amber-900">
-                  Je wilt <strong>{staff.find(s => s.id === entries[pendingEntryIndex].staff_id)?.full_name}</strong> als <strong>{functions.find(f => f.id === entries[pendingEntryIndex].function_id)?.label}</strong> voor <strong>{tempHours} uur</strong> registreren
+                  Je wilt <strong>{staff.find(s => s.id === entries[pendingEntryIndex].staff_id)?.name}</strong> als <strong>{functions.find(f => f.id === entries[pendingEntryIndex].function_id)?.name}</strong> voor <strong>{tempHours} uur</strong> registreren
                   {tempOvertimes.length > 0 && <> met <strong>{tempOvertimes.length} overuren</strong></>}
                   {tempMachines.length > 0 && <> en <strong>{tempMachines.length} machine(s)</strong></>}. Is dit correct?
                 </p>

@@ -4,7 +4,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Building2, LogOut, DollarSign, Users, FileText, Receipt, Wallet, LayoutDashboard, ClipboardList, FileImage, FileSignature, ExternalLink, CheckSquare, Shield } from 'lucide-react';
+import { Building2, LogOut, DollarSign, Users, FileText, Receipt, Wallet, LayoutDashboard, ClipboardList, FileImage, FileSignature, ExternalLink, CheckSquare, Shield, Settings } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 import { supabase } from '@/integrations/supabase/client';
 import OfficeDashboard from '@/components/office/OfficeDashboard';
@@ -130,7 +130,7 @@ const Office = () => {
         )}
 
         <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
-          <TabsList className="grid w-full grid-cols-10">
+          <TabsList className="grid w-full grid-cols-9">
             <TabsTrigger value="dashboard">
               <LayoutDashboard className="mr-2 h-4 w-4" aria-hidden="true" />
               Dashboard
@@ -151,13 +151,9 @@ const Office = () => {
               <FileSignature className="mr-2 h-4 w-4" aria-hidden="true" />
               Opdrachtbonnen
             </TabsTrigger>
-            <TabsTrigger value="invoices">
-              <Receipt className="mr-2 h-4 w-4" aria-hidden="true" />
-              Facturen
-            </TabsTrigger>
-            <TabsTrigger value="zzp">
+            <TabsTrigger value="facturatie">
               <Wallet className="mr-2 h-4 w-4" aria-hidden="true" />
-              ZZP Facturen
+              Facturatie
             </TabsTrigger>
             <TabsTrigger value="rates">
               <DollarSign className="mr-2 h-4 w-4" aria-hidden="true" />
@@ -167,9 +163,9 @@ const Office = () => {
               <Users className="mr-2 h-4 w-4" aria-hidden="true" />
               Personeel
             </TabsTrigger>
-            <TabsTrigger value="pdf">
-              <FileImage className="mr-2 h-4 w-4" aria-hidden="true" />
-              PDF
+            <TabsTrigger value="instellingen">
+              <Settings className="mr-2 h-4 w-4" aria-hidden="true" />
+              Instellingen
             </TabsTrigger>
           </TabsList>
 
@@ -251,26 +247,33 @@ const Office = () => {
             </Card>
           </TabsContent>
 
-          <TabsContent value="invoices" className="mt-6">
+          <TabsContent value="facturatie" className="mt-6">
             <Card className="shadow-medium">
               <CardHeader>
-                <CardTitle>Facturen Overzicht</CardTitle>
-                <CardDescription>Factuuroverzicht van medewerkers per project en periode</CardDescription>
+                <CardTitle>Facturatie Beheer</CardTitle>
+                <CardDescription>Beheer facturen voor medewerkers en ZZP'ers</CardDescription>
               </CardHeader>
               <CardContent>
-                <EmployeeInvoiceOverview />
-              </CardContent>
-            </Card>
-          </TabsContent>
+                <Tabs defaultValue="medewerkers" className="w-full">
+                  <TabsList className="grid w-full grid-cols-2">
+                    <TabsTrigger value="medewerkers">
+                      <Users className="mr-2 h-4 w-4" aria-hidden="true" />
+                      Medewerkers
+                    </TabsTrigger>
+                    <TabsTrigger value="zzp">
+                      <Wallet className="mr-2 h-4 w-4" aria-hidden="true" />
+                      ZZP'ers
+                    </TabsTrigger>
+                  </TabsList>
 
-          <TabsContent value="zzp" className="mt-6">
-            <Card className="shadow-medium">
-              <CardHeader>
-                <CardTitle>ZZP Factuur Beheer</CardTitle>
-                <CardDescription>Goedkeuren en betalen van ZZP facturen</CardDescription>
-              </CardHeader>
-              <CardContent>
-                <ZZPInvoiceManagement />
+                  <TabsContent value="medewerkers" className="mt-6">
+                    <EmployeeInvoiceOverview />
+                  </TabsContent>
+
+                  <TabsContent value="zzp" className="mt-6">
+                    <ZZPInvoiceManagement />
+                  </TabsContent>
+                </Tabs>
               </CardContent>
             </Card>
           </TabsContent>
@@ -299,9 +302,13 @@ const Office = () => {
             </Card>
           </TabsContent>
 
-          <TabsContent value="pdf" className="mt-6">
+          <TabsContent value="instellingen" className="mt-6">
             <Card className="shadow-medium">
-              <CardContent className="pt-6">
+              <CardHeader>
+                <CardTitle>Instellingen</CardTitle>
+                <CardDescription>PDF templates en systeeminstellingen</CardDescription>
+              </CardHeader>
+              <CardContent>
                 <PDFSettings />
               </CardContent>
             </Card>

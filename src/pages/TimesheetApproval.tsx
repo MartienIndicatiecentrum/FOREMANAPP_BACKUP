@@ -5,12 +5,47 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Building2, LogOut, Calendar, User, Clock, CheckCircle, XCircle, Loader2, FileSignature, ArrowLeft } from 'lucide-react';
-import { useToast } from '@/hooks/use-toast';
+import { generateWorkOrderNumber } from '@/lib/work-order-utils';
 import { supabase } from '@/integrations/supabase/client';
 import { format } from 'date-fns';
 import { nl } from 'date-fns/locale';
 import { LoadingState } from '@/components/ui/loading-state';
 import { ErrorState } from '@/components/ui/error-state';
+import { useToast } from '@/hooks/use-toast';
+
+interface OvertimeHours {
+  id: string;
+  overtime_type: 'weekdag' | 'zaterdag' | 'zondag' | 'feestdag';
+  day: string;
+  hours: number;
+  minutes: number;
+  qty_hours: number;
+  qty_days: number;
+  notes: string | null;
+}
+
+interface MachineUsage {
+  id: string;
+  machine_id: string;
+  qty_hours: number;
+  qty_days: number;
+  notes: string | null;
+  machines: {
+    name: string;
+    unit: 'HOUR' | 'DAY';
+  };
+  rate_card?: {
+    rate?: number;
+    rate_hour?: number;
+    rate_day?: number;
+  } | null;
+}
+
+interface RateCard {
+  rate: number;
+  rate_hour?: number;
+  rate_day?: number;
+}
 
 interface TimesheetEntry {
   id: string;
@@ -20,11 +55,14 @@ interface TimesheetEntry {
   overtime_hours: number;
   notes: string;
   staff: {
-    full_name: string;
+    name: string;
+    hourly_rate: number | null;
   };
   functions: {
-    label: string;
+    name: string;
   };
+  overtime_hours_details?: OvertimeHours[];
+  machine_usage?: MachineUsage[];
 }
 
 interface Timesheet {
@@ -36,7 +74,7 @@ interface Timesheet {
   foreman_id: string;
   location_id: string;
   staff: {
-    full_name: string;
+    name: string;
   };
   locations: {
     name: string;
@@ -51,6 +89,58 @@ interface Timesheet {
   };
   timesheet_entries: TimesheetEntry[];
 }
+
+// Helper functions for cost calculations
+const getOvertimeMultiplier = (overtimeType: string): number => {
+  switch (overtimeType) {
+    case 'weekdag':
+      return 1.5; // 150%
+    case 'zaterdag':
+      return 1.75; // 175%
+    case 'zondag':
+    case 'feestdag':
+      return 2.0; // 200%
+    default:
+      return 1.5;
+  }
+};
+
+const calculateRegularHoursCost = (hours: number, hourlyRate: number | null): number => {
+  if (!hourlyRate) return 0;
+  return hours * hourlyRate;
+};
+
+const calculateOvertimeCost = (
+  overtimeDetails: OvertimeHours[],
+  baseHourlyRate: number | null
+): number => {
+  if (!baseHourlyRate) return 0;
+
+  return overtimeDetails.reduce((total, overtime) => {
+    const multiplier = getOvertimeMultiplier(overtime.overtime_type);
+    const hours = overtime.qty_hours || 0;
+    // Calculate base pay + overtime premium
+    // multiplier represents total rate (e.g., 1.5 = 150%), so premium is (multiplier - 1)
+    const basePay = hours * baseHourlyRate;
+    const overtimePremium = basePay * (multiplier - 1);
+    return total + basePay + overtimePremium;
+  }, 0);
+};
+
+const calculateMachineCost = (machineUsage: MachineUsage[]): number => {
+  return machineUsage.reduce((total, machine) => {
+    // Use rate_card if available, otherwise use fallback rates
+    const rateCard = machine.rate_card;
+    const hourlyRate = rateCard?.rate_hour || rateCard?.rate || 50; // Fallback to €50/hour
+    const dailyRate = rateCard?.rate_day || rateCard?.rate || 400;  // Fallback to €400/day
+
+    if (machine.machines.unit === 'HOUR') {
+      return total + (machine.qty_hours * hourlyRate);
+    } else {
+      return total + (machine.qty_days * dailyRate);
+    }
+  }, 0);
+};
 
 const TimesheetApproval = () => {
   const { signOut } = useAuth();
@@ -84,7 +174,7 @@ const TimesheetApproval = () => {
           submitted_at,
           foreman_id,
           location_id,
-          staff:foreman_id(full_name),
+          staff:foreman_id(name),
           locations(
             name,
             address,
@@ -101,8 +191,8 @@ const TimesheetApproval = () => {
             regular_hours,
             overtime_hours,
             notes,
-            staff(full_name),
-            functions(label)
+            staff(name, hourly_rate),
+            functions(name)
           )
         `)
         .eq('id', timesheetId)
@@ -110,6 +200,101 @@ const TimesheetApproval = () => {
 
       if (fetchError) throw fetchError;
       if (!data) throw new Error('Dagstaat niet gevonden');
+
+      // Fetch overtime hours for all entries
+      const { data: overtimeData, error: overtimeError } = await supabase
+        .from('overtime_hours')
+        .select('*')
+        .eq('timesheet_id', timesheetId);
+
+      if (overtimeError) {
+        console.error('Error fetching overtime hours:', overtimeError);
+      } else {
+        console.log('✅ Fetched overtime hours:', overtimeData?.length || 0, 'records');
+        if (overtimeData && overtimeData.length > 0) {
+          console.log('Overtime sample:', overtimeData[0]);
+        }
+      }
+
+      // Fetch machine usage for all entries
+      const { data: machineData } = await supabase
+        .from('machine_usage')
+        .select(`
+          id,
+          machine_id,
+          timesheet_entry_id,
+          qty_hours,
+          qty_days,
+          notes,
+          machines(name, unit)
+        `)
+        .eq('timesheet_id', timesheetId);
+
+      // Fetch rate cards for machines
+      const machineIds = machineData?.map(m => m.machine_id).filter(Boolean) || [];
+      let rateCardsMap: Record<string, any> = {};
+
+      if (machineIds.length > 0) {
+        const projectId = data.locations?.projects?.id;
+        const clientId = (data.locations?.projects as any)?.clients?.id;
+
+        // Build OR conditions safely - avoid null/undefined values in OR query
+        let orConditions: string[] = ['scope.eq.GLOBAL'];
+        
+        if (projectId) {
+          orConditions.push(`project_id.eq.${projectId}`);
+        }
+        if (clientId) {
+          orConditions.push(`client_id.eq.${clientId}`);
+        }
+
+        // Only fetch rate cards if we have conditions
+        if (orConditions.length > 0) {
+          try {
+            const { data: rateCards, error: rateCardError } = await supabase
+              .from('rate_cards')
+              .select('*')
+              .in('machine_id', machineIds)
+              .or(orConditions.join(','))
+              .eq('is_active', true);
+
+            if (rateCardError) {
+              console.warn('Error fetching rate cards:', rateCardError);
+            } else if (rateCards) {
+              // Build rate cards map with priority: PROJECT > CLIENT > GLOBAL
+              machineIds.forEach(machineId => {
+                const projectRate = projectId ? rateCards.find(rc => rc.machine_id === machineId && rc.project_id === projectId) : null;
+                const clientRate = clientId ? rateCards.find(rc => rc.machine_id === machineId && rc.client_id === clientId) : null;
+                const globalRate = rateCards.find(rc => rc.machine_id === machineId && rc.scope === 'GLOBAL');
+
+                rateCardsMap[machineId] = projectRate || clientRate || globalRate || null;
+              });
+            }
+          } catch (err) {
+            console.warn('Error in rate cards fetch:', err);
+          }
+        }
+      }
+
+      // Attach overtime, machine data, and rate cards to entries
+      if (data.timesheet_entries) {
+        console.log('📋 Timesheet entries:', data.timesheet_entries.length);
+        console.log('Entry IDs:', data.timesheet_entries.map((e: any) => e.id));
+        
+        data.timesheet_entries = data.timesheet_entries.map((entry: any) => {
+          const matchingOvertime = overtimeData?.filter(ot => ot.timesheet_entry_id === entry.id) || [];
+          console.log(`Entry ${entry.id} (${(entry.staff as any)?.name}): ${matchingOvertime.length} overtime records`);
+          
+          return {
+            ...entry,
+            overtime_hours_details: matchingOvertime,
+            machine_usage: machineData?.filter(m => m.timesheet_entry_id === entry.id).map(m => ({
+              ...m,
+              rate_card: rateCardsMap[m.machine_id] || null
+            })) || []
+          };
+        });
+      }
 
       setTimesheet(data as any);
     } catch (err: any) {
@@ -171,24 +356,37 @@ const TimesheetApproval = () => {
         weeklyStatementId = existingStatement.id;
       } else {
         // Create new weekly statement
-        // Calculate totals from timesheet entries
+        // Calculate totals from timesheet entries - including overtime and machine costs
         let totalHours = 0;
-        let totalCost = 0;
+        let totalStaffCosts = 0;
+        let totalMachineCosts = 0;
 
         for (const entry of timesheet.timesheet_entries) {
           totalHours += entry.regular_hours;
 
-          // Get staff rate
-          const { data: staffRate } = await supabase
-            .from('staff')
-            .select('hourly_rate')
-            .eq('id', entry.staff_id)
-            .single();
+          // Calculate regular hours cost
+          const hourlyRate = (entry.staff as any)?.hourly_rate || 0;
+          if (hourlyRate) {
+            totalStaffCosts += entry.regular_hours * hourlyRate;
+          }
 
-          if (staffRate?.hourly_rate) {
-            totalCost += entry.regular_hours * staffRate.hourly_rate;
+          // Calculate overtime cost
+          if (entry.overtime_hours_details && entry.overtime_hours_details.length > 0) {
+            const overtimeCost = calculateOvertimeCost(
+              entry.overtime_hours_details,
+              hourlyRate
+            );
+            totalStaffCosts += overtimeCost;
+          }
+
+          // Calculate machine costs
+          if (entry.machine_usage && entry.machine_usage.length > 0) {
+            const machineCost = calculateMachineCost(entry.machine_usage);
+            totalMachineCosts += machineCost;
           }
         }
+
+        const totalCosts = totalStaffCosts + totalMachineCosts;
 
         const { data: newStatement, error: createError } = await supabase
           .from('weekly_statements')
@@ -198,7 +396,9 @@ const TimesheetApproval = () => {
             year,
             status: 'APPROVED',
             total_hours: totalHours,
-            total_cost: totalCost,
+            total_staff_costs: totalStaffCosts,
+            total_machine_costs: totalMachineCosts,
+            total_costs: totalCosts,
             location_id: timesheet.location_id
           })
           .select('id')
@@ -220,13 +420,8 @@ const TimesheetApproval = () => {
       const clientId = (statement.projects as any)?.client_id;
       if (!clientId) throw new Error('Geen klant gekoppeld aan project');
 
-      // Generate work order number
-      const { data: woNumber, error: numberError } = await supabase
-        .rpc('generate_work_order_number');
-
-      if (numberError || !woNumber) {
-        throw new Error('Kon opdrachtbon nummer niet genereren');
-      }
+      // Generate work order number using utility function
+      const woNumber = await generateWorkOrderNumber();
 
       // Create work order
       const { data: workOrderData, error: insertError } = await supabase
@@ -237,7 +432,7 @@ const TimesheetApproval = () => {
           status: 'DRAFT',
           project_id: projectId,
           client_id: clientId,
-          total_amount: statement.total_cost,
+          total_amount: statement.total_costs || statement.total_cost || 0,
         })
         .select('id')
         .single();
@@ -297,6 +492,45 @@ const TimesheetApproval = () => {
     return timesheet.timesheet_entries.reduce((sum, entry) => sum + entry.regular_hours, 0);
   };
 
+  const getTotalOvertimeHours = (): number => {
+    if (!timesheet) return 0;
+    return timesheet.timesheet_entries.reduce((sum, entry) => {
+      const overtimeHours = entry.overtime_hours_details?.reduce((ot, detail) => ot + (detail.qty_hours || 0), 0) || 0;
+      return sum + overtimeHours;
+    }, 0);
+  };
+
+  const getTotalRegularCost = (): number => {
+    if (!timesheet) return 0;
+    return timesheet.timesheet_entries.reduce((sum, entry) => {
+      const cost = calculateRegularHoursCost(entry.regular_hours, (entry.staff as any)?.hourly_rate);
+      return sum + cost;
+    }, 0);
+  };
+
+  const getTotalOvertimeCost = (): number => {
+    if (!timesheet) return 0;
+    return timesheet.timesheet_entries.reduce((sum, entry) => {
+      const cost = calculateOvertimeCost(
+        entry.overtime_hours_details || [],
+        (entry.staff as any)?.hourly_rate
+      );
+      return sum + cost;
+    }, 0);
+  };
+
+  const getTotalMachineCost = (): number => {
+    if (!timesheet) return 0;
+    return timesheet.timesheet_entries.reduce((sum, entry) => {
+      const cost = calculateMachineCost(entry.machine_usage || []);
+      return sum + cost;
+    }, 0);
+  };
+
+  const getGrandTotal = (): number => {
+    return getTotalRegularCost() + getTotalOvertimeCost() + getTotalMachineCost();
+  };
+
   if (loading) {
     return <LoadingState message="Dagstaat laden..." />;
   }
@@ -349,11 +583,11 @@ const TimesheetApproval = () => {
                 <CardTitle className="text-2xl">
                   Dagstaat - {format(new Date(timesheet.date), 'd MMMM yyyy', { locale: nl })}
                 </CardTitle>
-                <CardDescription className="mt-2">
+                <div className="mt-2 text-sm text-muted-foreground">
                   <div className="space-y-1">
                     <div className="flex items-center gap-2">
                       <User className="h-4 w-4" />
-                      <span>Voorman: {(timesheet.staff as any)?.full_name}</span>
+                      <span>Voorman: {(timesheet.staff as any)?.name}</span>
                     </div>
                     <div className="flex items-center gap-2">
                       <Building2 className="h-4 w-4" />
@@ -374,7 +608,7 @@ const TimesheetApproval = () => {
                       </div>
                     )}
                   </div>
-                </CardDescription>
+                </div>
               </div>
               <div>
                 {timesheet.status === 'SUBMITTED' && (
@@ -392,22 +626,44 @@ const TimesheetApproval = () => {
 
           <CardContent className="space-y-6">
             {/* Summary */}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 p-4 bg-accent/10 rounded-lg">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 p-4 bg-accent/10 rounded-lg">
               <div>
-                <p className="text-sm text-muted-foreground">Totaal aantal medewerkers</p>
-                <p className="text-2xl font-bold">{timesheet.timesheet_entries.length}</p>
+                <p className="text-sm text-muted-foreground mb-2 font-semibold">Uren Overzicht</p>
+                <div className="space-y-1">
+                  <div className="flex justify-between text-sm">
+                    <span>Reguliere uren:</span>
+                    <span className="font-semibold">{getTotalHours().toFixed(2)}u</span>
+                  </div>
+                  <div className="flex justify-between text-sm">
+                    <span>Overuren:</span>
+                    <span className="font-semibold">{getTotalOvertimeHours().toFixed(2)}u</span>
+                  </div>
+                  <div className="flex justify-between text-sm border-t pt-1">
+                    <span>Aantal medewerkers:</span>
+                    <span className="font-semibold">{timesheet.timesheet_entries.length}</span>
+                  </div>
+                </div>
               </div>
               <div>
-                <p className="text-sm text-muted-foreground">Totaal uren</p>
-                <p className="text-2xl font-bold">{getTotalHours().toFixed(2)}u</p>
-              </div>
-              <div>
-                <p className="text-sm text-muted-foreground">Gemiddeld per medewerker</p>
-                <p className="text-2xl font-bold">
-                  {timesheet.timesheet_entries.length > 0
-                    ? (getTotalHours() / timesheet.timesheet_entries.length).toFixed(2)
-                    : '0.00'}u
-                </p>
+                <p className="text-sm text-muted-foreground mb-2 font-semibold">Kosten Overzicht</p>
+                <div className="space-y-1">
+                  <div className="flex justify-between text-sm">
+                    <span>Reguliere uren:</span>
+                    <span className="font-semibold">€{getTotalRegularCost().toFixed(2)}</span>
+                  </div>
+                  <div className="flex justify-between text-sm">
+                    <span>Overuren:</span>
+                    <span className="font-semibold">€{getTotalOvertimeCost().toFixed(2)}</span>
+                  </div>
+                  <div className="flex justify-between text-sm">
+                    <span>Machines & Materieel:</span>
+                    <span className="font-semibold">€{getTotalMachineCost().toFixed(2)}</span>
+                  </div>
+                  <div className="flex justify-between text-lg font-bold border-t pt-1 text-primary">
+                    <span>Totaal:</span>
+                    <span>€{getGrandTotal().toFixed(2)}</span>
+                  </div>
+                </div>
               </div>
             </div>
 
@@ -421,14 +677,24 @@ const TimesheetApproval = () => {
                       <div className="flex-1">
                         <div className="flex items-center gap-2 mb-1">
                           <User className="h-4 w-4 text-primary" />
-                          <span className="font-semibold">{(entry.staff as any)?.full_name}</span>
+                          <span className="font-semibold">{(entry.staff as any)?.name}</span>
                         </div>
                         <p className="text-sm text-muted-foreground">
-                          Functie: {(entry.functions as any)?.label}
+                          Functie: {(entry.functions as any)?.name}
                         </p>
+                        {(entry.staff as any)?.hourly_rate && (
+                          <p className="text-xs text-muted-foreground mt-1">
+                            Uurloon: €{(entry.staff as any).hourly_rate.toFixed(2)}/u
+                          </p>
+                        )}
                       </div>
                       <div className="text-right">
                         <p className="text-lg font-bold">{entry.regular_hours.toFixed(2)}u</p>
+                        {(entry.staff as any)?.hourly_rate && (
+                          <p className="text-sm text-primary font-semibold">
+                            €{calculateRegularHoursCost(entry.regular_hours, (entry.staff as any)?.hourly_rate).toFixed(2)}
+                          </p>
+                        )}
                       </div>
                     </div>
 
@@ -439,17 +705,85 @@ const TimesheetApproval = () => {
                       </div>
                     )}
 
-                    {/* Overtime hours display (separate table query needed for details) */}
-                    {entry.overtime_hours > 0 && (
+                    {/* Overtime hours display with details */}
+                    {entry.overtime_hours_details && entry.overtime_hours_details.length > 0 && (
                       <div className="mt-3 p-3 bg-orange-50 rounded-lg border border-orange-200">
-                        <p className="font-medium text-sm flex items-center gap-2">
+                        <p className="font-medium text-sm flex items-center gap-2 mb-2">
                           <Clock className="h-4 w-4 text-orange-600" />
-                          Overuren: {entry.overtime_hours.toFixed(2)}u
+                          Overuren Details
                         </p>
+                        <div className="space-y-1 text-xs">
+                          {entry.overtime_hours_details.map((overtime) => {
+                            const multiplier = getOvertimeMultiplier(overtime.overtime_type);
+                            const hourlyRate = (entry.staff as any)?.hourly_rate || 0;
+                            const hours = overtime.qty_hours || 0;
+                            // Calculate: base pay + overtime premium
+                            const basePay = hours * hourlyRate;
+                            const overtimePremium = basePay * (multiplier - 1);
+                            const cost = basePay + overtimePremium;
+                            const typeLabels: Record<string, string> = {
+                              weekdag: 'Weekdag (+50%)',
+                              zaterdag: 'Zaterdag (+75%)',
+                              zondag: 'Zondag (+100%)',
+                              feestdag: 'Feestdag (+100%)'
+                            };
+
+                            return (
+                              <div key={overtime.id} className="flex justify-between items-center">
+                                <span className="text-muted-foreground">
+                                  {overtime.day} - {typeLabels[overtime.overtime_type]}: {overtime.qty_hours.toFixed(2)}u
+                                </span>
+                                <span className="font-medium">€{cost.toFixed(2)}</span>
+                              </div>
+                            );
+                          })}
+                          <div className="pt-1 border-t border-orange-300 flex justify-between font-semibold">
+                            <span>Totaal overuren:</span>
+                            <span>€{calculateOvertimeCost(entry.overtime_hours_details, (entry.staff as any)?.hourly_rate).toFixed(2)}</span>
+                          </div>
+                        </div>
                       </div>
                     )}
 
-                    {/* Machine usage display removed (separate table query needed) */}
+                    {/* Machine usage display with details */}
+                    {entry.machine_usage && entry.machine_usage.length > 0 && (
+                      <div className="mt-3 p-3 bg-blue-50 rounded-lg border border-blue-200">
+                        <p className="font-medium text-sm flex items-center gap-2 mb-2">
+                          <Building2 className="h-4 w-4 text-blue-600" />
+                          Machines & Materieel
+                        </p>
+                        <div className="space-y-1 text-xs">
+                          {entry.machine_usage.map((machine) => {
+                            const rateCard = machine.rate_card;
+                            const hourlyRate = rateCard?.rate_hour || rateCard?.rate || 50;
+                            const dailyRate = rateCard?.rate_day || rateCard?.rate || 400;
+
+                            const cost = machine.machines.unit === 'HOUR'
+                              ? machine.qty_hours * hourlyRate
+                              : machine.qty_days * dailyRate;
+
+                            const rateDisplay = machine.machines.unit === 'HOUR'
+                              ? `€${hourlyRate.toFixed(2)}/u`
+                              : `€${dailyRate.toFixed(2)}/dag`;
+
+                            return (
+                              <div key={machine.id} className="flex justify-between items-center">
+                                <span className="text-muted-foreground">
+                                  {machine.machines.name}: {machine.machines.unit === 'HOUR'
+                                    ? `${machine.qty_hours.toFixed(2)} uur × ${rateDisplay}`
+                                    : `${machine.qty_days.toFixed(2)} dagen × ${rateDisplay}`}
+                                </span>
+                                <span className="font-medium">€{cost.toFixed(2)}</span>
+                              </div>
+                            );
+                          })}
+                          <div className="pt-1 border-t border-blue-300 flex justify-between font-semibold">
+                            <span>Totaal machines:</span>
+                            <span>€{calculateMachineCost(entry.machine_usage).toFixed(2)}</span>
+                          </div>
+                        </div>
+                      </div>
+                    )}
                   </CardContent>
                 </Card>
               ))}

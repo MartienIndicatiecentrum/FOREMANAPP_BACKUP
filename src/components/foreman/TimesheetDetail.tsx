@@ -170,8 +170,8 @@ const TimesheetDetail = ({ timesheetId, onBack, onEdit, showApproveButton = fals
           ),
           timesheet_entries(
             id,
-            staff:staff(full_name),
-            function:functions(code, label),
+            staff:staff(name),
+            function:functions(code, name),
             regular_hours,
             overtime_hours,
             notes,
@@ -635,7 +635,7 @@ const TimesheetDetail = ({ timesheetId, onBack, onEdit, showApproveButton = fals
       totalHours += entry.regular_hours;
 
       doc.setFont('helvetica', 'bold');
-      let workerText = `${idx + 1}. ${entry.staff.full_name}`;
+      let workerText = `${idx + 1}. ${entry.staff.name}`;
       if (isZZP && config.show_zzp_badge) {
         workerText += ' (ZZP)';
       }
@@ -853,7 +853,7 @@ const TimesheetDetail = ({ timesheetId, onBack, onEdit, showApproveButton = fals
         status: timesheet.status === 'SUBMITTED' ? 'Opgeslagen' : timesheet.status === 'LOCKED' ? 'Goedgekeurd' : 'Concept',
         notes: timesheet.notes || '',
         workers: timesheet.timesheet_entries.map((entry: any) => ({
-          name: entry.staff.full_name,
+          name: entry.staff.name,
           function: entry.function.label,
           hours: entry.regular_hours,
           break: entry.break_minutes,
@@ -1137,7 +1137,7 @@ const TimesheetDetail = ({ timesheetId, onBack, onEdit, showApproveButton = fals
                   <div className="flex items-start justify-between mb-2">
                     <div>
                       <div className="flex items-center gap-2">
-                        <p className="font-medium">{entry.staff.full_name}</p>
+                        <p className="font-medium">{entry.staff.name}</p>
                         {(entry.zzp || entry.staff.zzp === 'true') && (
                           <Badge variant="outline" className="text-[10px] px-1.5 py-0 h-5 gap-1">
                             <Building2 className="h-3 w-3" />

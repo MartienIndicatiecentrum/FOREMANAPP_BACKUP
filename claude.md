@@ -344,3 +344,156 @@ archon:manage_task(
 - [ ] Security considerations addressed
 - [ ] Basic functionality tested
 - [ ] Documentation updated if needed
+
+---
+
+# Supabase Database Backup Rules
+
+## Core Principle
+
+**NEVER execute database operations without creating a backup first.**
+
+## Critical Rules
+
+### 1. Mandatory Backup Before ANY Database Operation
+
+```bash
+mkdir -p supabase/backups
+supabase db dump -f "supabase/backups/seed_backup_$(date +%Y-%m-%d_%H%M).sql"
+```
+
+### 2. Always Verify Backup Success
+
+```bash
+ls -lh supabase/backups/seed_backup_*
+```
+
+**Backup must exist and be > 0 bytes. If not, STOP IMMEDIATELY.**
+
+### 3. Forbidden Commands
+
+**NEVER suggest or use:**
+- `supabase stop --purge`
+- `docker system prune`
+- `supabase db dump -f supabase/seed.sql`
+
+### 4. Required File Naming
+
+✅ **Correct:** `seed_backup_2025-10-23_0942.sql`
+❌ **Wrong:** `seed.sql`, `backup.sql`, `temp.sql`
+
+### 5. Storage Locations
+
+- **Backups:** `supabase/backups/`
+- **Logs:** `logs/`
+- **NEVER:** project root or `supabase/` directly
+
+### 6. Workflow Order
+
+1. Create backup with timestamp
+2. Verify backup (exists + not empty)
+3. Execute database operation
+4. Validate result
+5. Log action
+
+## When to Apply These Rules
+
+**Trigger backup workflow when user wants to:**
+- Reset database (`supabase db reset`)
+- Modify seed data
+- Change config files
+- Run migrations
+- Test database changes
+
+## AI Assistant Behavior
+
+### Before ANY Database Command:
+
+1. Ask: **"Heb je al een recente backup gemaakt?"**
+2. Warn about data loss risks
+3. Show backup command first
+4. **NEVER proceed without backup confirmation**
+
+### Code Generation:
+
+- Always include backup step
+- Always add error handling
+- Always verify success
+- Never suggest destructive commands without warnings
+
+## Quick Commands
+
+### Safe Reset Workflow
+
+```bash
+# 1. Backup
+mkdir -p supabase/backups
+supabase db dump -f "supabase/backups/seed_backup_$(date +%Y-%m-%d_%H%M).sql"
+
+# 2. Verify
+ls -lh supabase/backups/seed_backup_*
+
+# 3. Reset
+supabase db reset
+
+# 4. Seed
+supabase db seed
+
+# 5. Log
+mkdir -p logs
+echo "$(date '+%F %T') - reset complete" >> logs/test_log_$(date +%F).txt
+```
+
+### Restore from Backup
+
+```bash
+psql $db_url -f supabase/backups/seed_backup_2025-10-23_0942.sql
+```
+
+## Helper Script
+
+**Create `scripts/backup-db.sh`:**
+
+```bash
+#!/usr/bin/env bash
+set -euo pipefail
+
+mkdir -p supabase/backups
+ts=$(date +"%Y-%m-%d_%H%M")
+out="supabase/backups/seed_backup_${ts}.sql"
+
+supabase db dump -f "$out"
+
+if [ ! -s "$out" ]; then
+  echo "❌ Backup failed: $out" >&2
+  exit 1
+fi
+
+echo "✅ Backup: $out ($(du -h "$out" | cut -f1))"
+```
+
+## Safety Checklist
+
+**Before any database operation:**
+- [ ] Backup created
+- [ ] Backup verified
+- [ ] Original seed.sql untouched
+- [ ] No `--purge` flags
+- [ ] Logs prepared
+
+## Emergency Response
+
+**If user already executed reset without backup:**
+
+1. Check if Docker volumes still exist
+2. Look for any existing backups
+3. Suggest `supabase db dump` immediately
+4. Guide through recovery options
+
+---
+
+## Bottom Line
+
+**NO BACKUP = NO DATABASE OPERATION**
+
+**Safety first, always.**

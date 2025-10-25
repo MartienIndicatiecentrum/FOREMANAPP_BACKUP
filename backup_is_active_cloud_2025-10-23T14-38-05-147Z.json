@@ -1,0 +1,367 @@
+{
+  "timestamp": "2025-10-23T14:38:04.130Z",
+  "database": "cloud (hongpvcebredljrxtjsi)",
+  "tables": {
+    "locations": {
+      "count": 9,
+      "records": [
+        {
+          "id": "a2a2a2a2-a2a2-a2a2-a2a2-a2a2a2a2a2a2",
+          "name": "Bijgebouw Oost",
+          "is_active": true
+        },
+        {
+          "id": "c2c2c2c2-c2c2-c2c2-c2c2-c2c2c2c2c2c2",
+          "name": "Bouwlocatie Blok B",
+          "is_active": true
+        },
+        {
+          "id": "d1d1d1d1-d1d1-d1d1-d1d1-d1d1d1d1d1d1",
+          "name": "Complex Noord-West",
+          "is_active": true
+        },
+        {
+          "id": "e1e1e1e1-e1e1-e1e1-e1e1-e1e1e1e1e1e1",
+          "name": "Bouwplaats Stationsgebied",
+          "is_active": true
+        },
+        {
+          "id": "f1f1f1f1-f1f1-f1f1-f1f1-f1f1f1f1f1f1",
+          "name": "Gate Area Noord",
+          "is_active": true
+        },
+        {
+          "id": "01010101-0101-0101-0101-010101010101",
+          "name": "Traject A10 Zuid",
+          "is_active": true
+        },
+        {
+          "id": "a1a1a1a1-a1a1-a1a1-a1a1-a1a1a1a1a1a1",
+          "name": "Hoofdgebouw",
+          "is_active": true
+        },
+        {
+          "id": "b1b1b1b1-b1b1-b1b1-b1b1-b1b1b1b1b1b1",
+          "name": "Bouwterrein Bibliotheek",
+          "is_active": true
+        },
+        {
+          "id": "c1c1c1c1-c1c1-c1c1-c1c1-c1c1c1c1c1c1",
+          "name": "Bouwlocatie Blok A",
+          "is_active": true
+        }
+      ]
+    },
+    "staff": {
+      "count": 24,
+      "records": [
+        {
+          "id": "a0000009-0009-0009-0009-000000000009",
+          "name": "Anna de Jong",
+          "is_active": true
+        },
+        {
+          "id": "a0000010-0010-0010-0010-000000000010",
+          "name": "Tom Hendriks",
+          "is_active": true
+        },
+        {
+          "id": "baef7623-4e4c-4e31-840f-07043f512fe4",
+          "name": "Test Voorman",
+          "is_active": true
+        },
+        {
+          "id": "6d643b98-fad6-4257-afb9-c77fb1bb13ff",
+          "name": "Test Gebruiker",
+          "is_active": true
+        },
+        {
+          "id": "a3e069f9-515b-4cea-a34f-d1bd261a7cc3",
+          "name": "Admin Test",
+          "is_active": true
+        },
+        {
+          "id": "a13b7a7d-c957-4d4c-94e4-494c61d5c1ae",
+          "name": "Admin User",
+          "is_active": true
+        },
+        {
+          "id": "b0000002-0002-0002-0002-000000000002",
+          "name": "Piet Pietersen",
+          "is_active": true
+        },
+        {
+          "id": "b0000003-0003-0003-0003-000000000003",
+          "name": "Klaas de Vries",
+          "is_active": true
+        },
+        {
+          "id": "b0000004-0004-0004-0004-000000000004",
+          "name": "Mohamed El Amrani",
+          "is_active": true
+        },
+        {
+          "id": "b0000005-0005-0005-0005-000000000005",
+          "name": "Lisa van der Berg",
+          "is_active": true
+        },
+        {
+          "id": "b0000006-0006-0006-0006-000000000006",
+          "name": "Ahmed Hassan",
+          "is_active": true
+        },
+        {
+          "id": "b0000007-0007-0007-0007-000000000007",
+          "name": "Sophie Bakker",
+          "is_active": true
+        },
+        {
+          "id": "b0000008-0008-0008-0008-000000000008",
+          "name": "Marco Visser",
+          "is_active": true
+        },
+        {
+          "id": "b0000009-0009-0009-0009-000000000009",
+          "name": "Anna de Jong",
+          "is_active": true
+        },
+        {
+          "id": "b0000010-0010-0010-0010-000000000010",
+          "name": "Tom Hendriks",
+          "is_active": true
+        },
+        {
+          "id": "b0000001-0001-0001-0001-000000000001",
+          "name": "Jan Jansen",
+          "is_active": true
+        },
+        {
+          "id": "a0000001-0001-0001-0001-000000000001",
+          "name": "Jan Jansen",
+          "is_active": true
+        },
+        {
+          "id": "a0000002-0002-0002-0002-000000000002",
+          "name": "Piet Pietersen",
+          "is_active": true
+        },
+        {
+          "id": "a0000003-0003-0003-0003-000000000003",
+          "name": "Klaas de Vries",
+          "is_active": true
+        },
+        {
+          "id": "a0000004-0004-0004-0004-000000000004",
+          "name": "Mohamed El Amrani",
+          "is_active": true
+        },
+        {
+          "id": "a0000005-0005-0005-0005-000000000005",
+          "name": "Lisa van der Berg",
+          "is_active": true
+        },
+        {
+          "id": "a0000006-0006-0006-0006-000000000006",
+          "name": "Ahmed Hassan",
+          "is_active": true
+        },
+        {
+          "id": "a0000007-0007-0007-0007-000000000007",
+          "name": "Sophie Bakker",
+          "is_active": true
+        },
+        {
+          "id": "a0000008-0008-0008-0008-000000000008",
+          "name": "Marco Visser",
+          "is_active": true
+        }
+      ]
+    },
+    "functions": {
+      "count": 11,
+      "records": [
+        {
+          "id": "f0000006-0006-0006-0006-000000000006",
+          "code": "STUKADOOR",
+          "name": "Stukadoor",
+          "is_active": true
+        },
+        {
+          "id": "f0000007-0007-0007-0007-000000000007",
+          "code": "VOEGER",
+          "name": "Voeger",
+          "is_active": true
+        },
+        {
+          "id": "f0000008-0008-0008-0008-000000000008",
+          "code": "GRONDWERKER",
+          "name": "Grondwerker",
+          "is_active": true
+        },
+        {
+          "id": "f0000009-0009-0009-0009-000000000009",
+          "code": "KRAANMACHINIST",
+          "name": "Kraanmachinist",
+          "is_active": true
+        },
+        {
+          "id": "f0000010-0010-0010-0010-000000000010",
+          "code": "HULP",
+          "name": "Bouwvakker/Hulp",
+          "is_active": true
+        },
+        {
+          "id": "1bedbacc-69ad-4dbd-9d86-d75857fdc7f5",
+          "code": "STRATENMAKER",
+          "name": "Stratenmaker",
+          "is_active": true
+        },
+        {
+          "id": "f0000001-0001-0001-0001-000000000001",
+          "code": "TIMMERMAN",
+          "name": "Timmerman",
+          "is_active": true
+        },
+        {
+          "id": "f0000002-0002-0002-0002-000000000002",
+          "code": "METSELAAR",
+          "name": "Metselaar",
+          "is_active": true
+        },
+        {
+          "id": "f0000003-0003-0003-0003-000000000003",
+          "code": "LOODGIETER",
+          "name": "Loodgieter",
+          "is_active": true
+        },
+        {
+          "id": "f0000004-0004-0004-0004-000000000004",
+          "code": "ELECTRICIEN",
+          "name": "Elektricien",
+          "is_active": true
+        },
+        {
+          "id": "f0000005-0005-0005-0005-000000000005",
+          "code": "SCHILDER",
+          "name": "Schilder",
+          "is_active": true
+        }
+      ]
+    },
+    "machines": {
+      "count": 22,
+      "records": [
+        {
+          "id": "a0000001-0001-0001-0001-000000000001",
+          "name": "Torenkraan 40m",
+          "is_active": true
+        },
+        {
+          "id": "a0000002-0002-0002-0002-000000000002",
+          "name": "Mobiele Kraan 25 ton",
+          "is_active": true
+        },
+        {
+          "id": "a0000003-0003-0003-0003-000000000003",
+          "name": "Hoogwerker 18m",
+          "is_active": true
+        },
+        {
+          "id": "a0000004-0004-0004-0004-000000000004",
+          "name": "Minigraver 3 ton",
+          "is_active": true
+        },
+        {
+          "id": "a0000005-0005-0005-0005-000000000005",
+          "name": "Dumper 1.5 ton",
+          "is_active": true
+        },
+        {
+          "id": "a0000006-0006-0006-0006-000000000006",
+          "name": "Betonmixer 300L",
+          "is_active": true
+        },
+        {
+          "id": "a0000007-0007-0007-0007-000000000007",
+          "name": "Hei-installatie",
+          "is_active": true
+        },
+        {
+          "id": "a0000008-0008-0008-0008-000000000008",
+          "name": "Steiger Pakket",
+          "is_active": true
+        },
+        {
+          "id": "b0000005-0005-0005-0005-000000000005",
+          "name": "Dumper 1.5 ton",
+          "is_active": true
+        },
+        {
+          "id": "b0000006-0006-0006-0006-000000000006",
+          "name": "Betonmixer 300L",
+          "is_active": true
+        },
+        {
+          "id": "b0000007-0007-0007-0007-000000000007",
+          "name": "Hei-installatie",
+          "is_active": true
+        },
+        {
+          "id": "b0000008-0008-0008-0008-000000000008",
+          "name": "Steiger Pakket",
+          "is_active": true
+        },
+        {
+          "id": "b0000009-0009-0009-0009-000000000009",
+          "name": "Steiger compleet",
+          "is_active": true
+        },
+        {
+          "id": "b0000010-0010-0010-0010-000000000010",
+          "name": "Compressor",
+          "is_active": true
+        },
+        {
+          "id": "11111111-1111-1111-1111-111111111111",
+          "name": "Torenkraan 40m",
+          "is_active": true
+        },
+        {
+          "id": "22222222-2222-2222-2222-222222222222",
+          "name": "Mobiele Kraan 25 ton",
+          "is_active": true
+        },
+        {
+          "id": "33333333-3333-3333-3333-333333333333",
+          "name": "Hoogwerker 18m",
+          "is_active": true
+        },
+        {
+          "id": "44444444-4444-4444-4444-444444444444",
+          "name": "Minigraver 3 ton",
+          "is_active": true
+        },
+        {
+          "id": "b0000001-0001-0001-0001-000000000001",
+          "name": "Torenkraan 40m",
+          "is_active": true
+        },
+        {
+          "id": "b0000002-0002-0002-0002-000000000002",
+          "name": "Mobiele Kraan 25 ton",
+          "is_active": true
+        },
+        {
+          "id": "b0000003-0003-0003-0003-000000000003",
+          "name": "Hoogwerker 18m",
+          "is_active": true
+        },
+        {
+          "id": "b0000004-0004-0004-0004-000000000004",
+          "name": "Minigraver 3 ton",
+          "is_active": true
+        }
+      ]
+    }
+  }
+}

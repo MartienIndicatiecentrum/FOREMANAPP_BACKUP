@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Calendar, FileText, Euro, RefreshCw, Building2, Eye, CheckCircle, FileSignature, Loader2 } from 'lucide-react';
+import { Calendar, FileText, Euro, RefreshCw, Building2, Eye, CheckCircle, FileSignature, Loader2, Mail } from 'lucide-react';
 import { format } from 'date-fns';
 import { nl } from 'date-fns/locale';
 import { useToast } from '@/hooks/use-toast';
@@ -17,6 +17,16 @@ import {
   TabsTrigger,
   TabsContent,
 } from '@/components/ui/tabs';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogFooter,
+} from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import { useNavigate } from 'react-router-dom';
 
 interface WeeklyStatement {
@@ -52,6 +62,10 @@ const WeeklyStatementList = () => {
   const [detailDialogOpen, setDetailDialogOpen] = useState(false);
   const [statusFilter, setStatusFilter] = useState<'DRAFT' | 'APPROVED' | 'ALL'>('ALL');
   const [generatingWorkOrder, setGeneratingWorkOrder] = useState<string | null>(null);
+  const [emailDialogOpen, setEmailDialogOpen] = useState(false);
+  const [selectedStatementForEmail, setSelectedStatementForEmail] = useState<WeeklyStatement | null>(null);
+  const [customerEmail, setCustomerEmail] = useState('');
+  const [sendingEmail, setSendingEmail] = useState(false);
 
   useEffect(() => {
     fetchStatements();
@@ -115,6 +129,80 @@ const WeeklyStatementList = () => {
     }
   };
 
+  const handleOpenEmailDialog = (statement: WeeklyStatement) => {
+    setSelectedStatementForEmail(statement);
+    setCustomerEmail('');
+    setEmailDialogOpen(true);
+  };
+
+  const handleSendEmail = async () => {
+    if (!selectedStatementForEmail) return;
+
+    if (!customerEmail.trim()) {
+      toast({
+        title: 'Email vereist',
+        description: 'Voer een geldig email adres in',
+        variant: 'destructive',
+      });
+      return;
+    }
+
+    setSendingEmail(true);
+    try {
+      // Prepare invoice data for email
+      const invoiceData = {
+        week_number: selectedStatementForEmail.week_number,
+        year: selectedStatementForEmail.year,
+        week_start: format(new Date(selectedStatementForEmail.week_start), 'd MMMM yyyy', { locale: nl }),
+        week_end: format(new Date(selectedStatementForEmail.week_end), 'd MMMM yyyy', { locale: nl }),
+        client_name: selectedStatementForEmail.project.client.name,
+        project_name: selectedStatementForEmail.project.name,
+        total_hours: selectedStatementForEmail.total_hours,
+        total_staff_costs: selectedStatementForEmail.total_staff_costs,
+        total_machine_costs: selectedStatementForEmail.total_machine_costs,
+        total_costs: selectedStatementForEmail.total_costs,
+        btw_percentage: selectedStatementForEmail.btw_percentage,
+        btw_amount: selectedStatementForEmail.btw_amount,
+        total_including_btw: selectedStatementForEmail.total_including_btw,
+        invoice_date: format(new Date(), 'd MMMM yyyy', { locale: nl }),
+      };
+
+      // Call Supabase Edge Function
+      const { data, error } = await supabase.functions.invoke('send-invoice-email', {
+        body: {
+          to: customerEmail.trim(),
+          invoiceData,
+        },
+      });
+
+      if (error) {
+        throw new Error(error.message);
+      }
+
+      if (data?.error) {
+        throw new Error(data.error);
+      }
+
+      toast({
+        title: 'Email verzonden',
+        description: `Factuur Week ${selectedStatementForEmail.week_number}-${selectedStatementForEmail.year} is verzonden naar ${customerEmail}`,
+      });
+
+      setEmailDialogOpen(false);
+      setCustomerEmail('');
+      setSelectedStatementForEmail(null);
+    } catch (err: any) {
+      console.error('Error sending email:', err);
+      toast({
+        title: 'Fout bij verzenden',
+        description: err.message || 'Kon email niet verzenden',
+        variant: 'destructive',
+      });
+    } finally {
+      setSendingEmail(false);
+    }
+  };
+
   const generateWorkOrder = async (statementId: string) => {
     setGeneratingWorkOrder(statementId);
 
@@ -139,10 +227,7 @@ const WeeklyStatementList = () => {
         .select(`
           id,
           project_id,
-          total_costs,
-          btw_percentage,
-          btw_amount,
-          total_including_btw,
+          total_cost,
           projects!inner(
             client_id
           )
@@ -210,21 +295,30 @@ const WeeklyStatementList = () => {
       }
       console.log('Step 4: ✓ Work order number generated:', woNumber);
 
-      console.log('Step 5: Inserting work order into database...');
-      // Create work order
+      console.log('Step 5: Calculating costs and BTW...');
+      // Calculate BTW amount (21% standard Dutch VAT rate)
+      const totalCosts = statement.total_cost || 0;
+      const btwPercentage = 0.21; // 21% BTW
+      const btwAmount = totalCosts * btwPercentage;
+      const totalIncludingBtw = totalCosts + btwAmount;
+      console.log('Step 5: ✓ Costs calculated:', { totalCosts, btwAmount, totalIncludingBtw });
+
+      console.log('Step 6: Inserting work order into database...');
+      // Create work order with costs from weekly statement
+      const workOrderData: any = {
+        weekly_statement_id: statementId,
+        work_order_number: woNumber,
+        status: 'DRAFT',
+        project_id: statement.project_id,
+        client_id: clientId,
+        total_costs: totalCosts,
+        btw_amount: btwAmount,
+        total_including_btw: totalIncludingBtw,
+      };
+
       const { error: insertError } = await supabase
         .from('work_orders')
-        .insert({
-          weekly_statement_id: statementId,
-          work_order_number: woNumber,
-          status: 'DRAFT',
-          project_id: statement.project_id,
-          client_id: clientId,
-          total_costs: statement.total_costs,
-          btw_percentage: statement.btw_percentage,
-          btw_amount: statement.btw_amount,
-          total_including_btw: statement.total_including_btw,
-        });
+        .insert(workOrderData);
 
       if (timedOut) {
         console.warn('Operation completed after timeout - ignoring results');
@@ -234,19 +328,19 @@ const WeeklyStatementList = () => {
       if (insertError) {
         throw new Error(insertError.message);
       }
-      console.log('Step 5: ✓ Work order inserted successfully');
+      console.log('Step 6: ✓ Work order inserted successfully');
 
       clearTimeout(queryTimeout);
 
       toast({
         title: 'Opdrachtbon aangemaakt',
-        description: `Opdrachtbon ${woNumber} is succesvol aangemaakt.`,
+        description: `Opdrachtbon ${woNumber} is succesvol aangemaakt met totaal €${totalIncludingBtw.toFixed(2)} (incl. BTW).`,
       });
 
-      console.log('Step 6: Navigating to work orders tab...');
+      console.log('Step 7: Navigating to work orders tab...');
       // Navigate to office page with workorders tab active
       navigate('/office', { state: { activeTab: 'workorders' } });
-      console.log('Step 6: ✓ Navigation initiated');
+      console.log('Step 7: ✓ Navigation initiated');
     } catch (err: any) {
       clearTimeout(queryTimeout);
 
@@ -440,24 +534,34 @@ const WeeklyStatementList = () => {
             {/* Actions */}
             <div className="mt-4 pt-3 border-t flex items-center justify-end gap-2">
               {statement.status === 'APPROVED' && (
-                <Button
-                  variant="default"
-                  size="sm"
-                  onClick={() => generateWorkOrder(statement.id)}
-                  disabled={generatingWorkOrder === statement.id}
-                >
-                  {generatingWorkOrder === statement.id ? (
-                    <>
-                      <Loader2 className="h-4 w-4 mr-1 animate-spin" aria-hidden="true" />
-                      Aanmaken...
-                    </>
-                  ) : (
-                    <>
-                      <FileSignature className="h-4 w-4 mr-1" aria-hidden="true" />
-                      Genereer Opdrachtbon
-                    </>
-                  )}
-                </Button>
+                <>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => handleOpenEmailDialog(statement)}
+                  >
+                    <Mail className="h-4 w-4 mr-1" aria-hidden="true" />
+                    Email
+                  </Button>
+                  <Button
+                    variant="default"
+                    size="sm"
+                    onClick={() => generateWorkOrder(statement.id)}
+                    disabled={generatingWorkOrder === statement.id}
+                  >
+                    {generatingWorkOrder === statement.id ? (
+                      <>
+                        <Loader2 className="h-4 w-4 mr-1 animate-spin" aria-hidden="true" />
+                        Aanmaken...
+                      </>
+                    ) : (
+                      <>
+                        <FileSignature className="h-4 w-4 mr-1" aria-hidden="true" />
+                        Genereer Opdrachtbon
+                      </>
+                    )}
+                  </Button>
+                </>
               )}
               <Button
                 variant={statement.status === 'DRAFT' ? 'default' : 'outline'}
@@ -499,6 +603,89 @@ const WeeklyStatementList = () => {
           }}
         />
       )}
+
+      {/* Email Dialog */}
+      <Dialog open={emailDialogOpen} onOpenChange={setEmailDialogOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Mail className="h-5 w-5" />
+              Factuur Emailen
+            </DialogTitle>
+            <DialogDescription>
+              Verstuur de factuur naar de klant per email
+            </DialogDescription>
+          </DialogHeader>
+
+          {selectedStatementForEmail && (
+            <div className="space-y-4 py-4">
+              {/* Statement Info */}
+              <div className="bg-muted/30 p-4 rounded-lg space-y-2 text-sm">
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">Week:</span>
+                  <span className="font-medium">
+                    Week {selectedStatementForEmail.week_number} - {selectedStatementForEmail.year}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">Klant:</span>
+                  <span className="font-medium">{selectedStatementForEmail.project.client.name}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">Project:</span>
+                  <span className="font-medium">{selectedStatementForEmail.project.name}</span>
+                </div>
+                <div className="flex justify-between font-bold pt-2 border-t">
+                  <span>Totaal incl. BTW:</span>
+                  <span className="text-primary">{formatCurrency(selectedStatementForEmail.total_including_btw)}</span>
+                </div>
+              </div>
+
+              {/* Email Input */}
+              <div className="space-y-2">
+                <Label htmlFor="customer-email">Email Adres Klant</Label>
+                <Input
+                  id="customer-email"
+                  type="email"
+                  placeholder="klant@voorbeeld.nl"
+                  value={customerEmail}
+                  onChange={(e) => setCustomerEmail(e.target.value)}
+                  disabled={sendingEmail}
+                />
+                <p className="text-xs text-muted-foreground">
+                  De factuur wordt met een professionele email template verstuurd
+                </p>
+              </div>
+            </div>
+          )}
+
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() => setEmailDialogOpen(false)}
+              disabled={sendingEmail}
+            >
+              Annuleren
+            </Button>
+            <Button
+              onClick={handleSendEmail}
+              disabled={sendingEmail || !customerEmail.trim()}
+            >
+              {sendingEmail ? (
+                <>
+                  <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                  Verzenden...
+                </>
+              ) : (
+                <>
+                  <Mail className="h-4 w-4 mr-2" />
+                  Versturen
+                </>
+              )}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 };

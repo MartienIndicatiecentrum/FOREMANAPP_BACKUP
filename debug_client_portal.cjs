@@ -88,3 +88,4 @@ async function debugClientPortalUser() {
 // Voer het script uit
 debugClientPortalUser();
 
+

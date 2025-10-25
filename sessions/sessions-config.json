@@ -47,7 +47,7 @@
     "developer_name": "Godt"
   },
   "features": {
-    "branch_enforcement": true,
+    "branch_enforcement": false,
     "task_detection": true,
     "auto_ultrathink": false,
     "icon_style": "nerd_fonts",

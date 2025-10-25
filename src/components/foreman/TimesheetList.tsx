@@ -41,7 +41,7 @@ interface Timesheet {
     };
   };
   timesheet_entries: Array<{
-    staff: { full_name: string; zzp?: string };
+    staff: { name: string; zzp?: string };
     function: { label: string };
     hours_decimal: number;
     zzp?: boolean;
@@ -97,7 +97,7 @@ const TimesheetList = ({ onEdit }: TimesheetListProps) => {
         .from('staff')
         .select('id')
         .eq('user_id', user.id)
-        .eq('active', true)
+        .eq('is_active', true)
         .single();
 
       if (staffError || !staffRecord) {
@@ -180,7 +180,7 @@ const TimesheetList = ({ onEdit }: TimesheetListProps) => {
       const staffIds = [...new Set(entries?.map(e => e.staff_id) || [])];
       const { data: staffData, error: staffDataError } = await supabase
         .from('staff')
-        .select('id, full_name, zzp')
+        .select('id, name, zzp')
         .in('id', staffIds);
 
       if (staffDataError) throw staffDataError;
@@ -239,7 +239,7 @@ const TimesheetList = ({ onEdit }: TimesheetListProps) => {
             const staffInfo = staffMap.get(entry.staff_id);
             return {
               staff: {
-                full_name: staffInfo?.full_name || 'Onbekend',
+                name: staffInfo?.name || 'Onbekend',
                 zzp: staffInfo?.zzp,
               },
               function: {
@@ -400,7 +400,7 @@ const TimesheetList = ({ onEdit }: TimesheetListProps) => {
                   {timesheet.timesheet_entries.map((entry, idx) => (
                     <div key={idx} className="border-l-2 border-primary/30 pl-3">
                       <div className="text-xs font-medium flex items-center gap-1.5">
-                        <span>{entry.staff.full_name} - {entry.function.label} ({entry.hours_decimal}u)</span>
+                        <span>{entry.staff.name} - {entry.function.label} ({entry.hours_decimal}u)</span>
                         {(entry.zzp || entry.staff.zzp === 'true') && (
                           <Badge variant="outline" className="text-[9px] px-1 py-0 h-4 gap-0.5">
                             <Building2 className="h-2.5 w-2.5" />

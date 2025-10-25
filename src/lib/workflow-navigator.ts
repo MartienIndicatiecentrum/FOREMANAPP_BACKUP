@@ -111,13 +111,31 @@ export const resetWorkflowNavigator = () => {
 };
 
 /**
+ * Check if user has required role for navigation
+ * If userRoles is provided, use that; otherwise always return true (allow navigation)
+ */
+const hasRequiredRole = (requiredRole: string, userRoles?: string[]): boolean => {
+  // If userRoles not provided, allow navigation (backward compatibility)
+  if (!userRoles) {
+    console.log('🧭 No userRoles provided, allowing navigation');
+    return true;
+  }
+
+  // Check if user has the required role
+  const hasRole = userRoles.includes(requiredRole);
+  console.log(`🧭 Checking role "${requiredRole}":`, hasRole, '(user roles:', userRoles.join(', ') + ')');
+  return hasRole;
+};
+
+/**
  * Navigate to next step in workflow
  * Call this after user completes an action
  */
 export const navigateToNextStep = (
   currentStep: WorkflowStep,
   navigate: ReturnType<typeof useNavigate>,
-  contextData?: any
+  contextData?: any,
+  userRoles?: string[]
 ) => {
   const state = getNavigatorState();
 
@@ -140,6 +158,20 @@ export const navigateToNextStep = (
 
   // Update state and navigate with context data
   const nextStepConfig = WORKFLOW_STEPS[nextStep];
+
+  // Check if next step is client portal and user has CLIENT role
+  if (nextStep === 'client_approval' && nextStepConfig.path === '/portal') {
+    if (!hasRequiredRole('CLIENT', userRoles)) {
+      console.log('🧭 User does not have CLIENT role, skipping navigation to /portal');
+      toast.warning('Workflow navigatie overgeslagen', {
+        description: 'Je account heeft geen CLIENT rol. Workflow gestopt bij kantoor stap.'
+      });
+      // Mark workflow as complete since we can't continue
+      updateNavigatorState({ currentStep: 'complete', contextData: undefined });
+      return;
+    }
+  }
+
   updateNavigatorState({ currentStep: nextStep, contextData });
 
   console.log(`🧭 Navigating: ${stepConfig.title} → ${nextStepConfig.title}`);
@@ -173,7 +205,8 @@ export const checkAutoNavigate = (
   action: string,
   currentStep: WorkflowStep,
   navigate: ReturnType<typeof useNavigate>,
-  contextData?: any
+  contextData?: any,
+  userRoles?: string[]
 ) => {
   const state = getNavigatorState();
 
@@ -184,7 +217,7 @@ export const checkAutoNavigate = (
   // Check if this action triggers navigation
   if (stepConfig.trigger === action) {
     console.log(`🧭 Action "${action}" triggers navigation from ${currentStep}`);
-    navigateToNextStep(currentStep, navigate, contextData);
+    navigateToNextStep(currentStep, navigate, contextData, userRoles);
   }
 };
 

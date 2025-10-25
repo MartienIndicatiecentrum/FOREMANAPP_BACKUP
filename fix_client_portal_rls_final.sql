@@ -70,3 +70,4 @@ FROM pg_policies
 WHERE tablename IN ('client_portal_users', 'client_access', 'clients')
 ORDER BY tablename, policyname;
 
+

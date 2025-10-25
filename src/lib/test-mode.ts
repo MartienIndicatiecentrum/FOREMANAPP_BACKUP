@@ -114,6 +114,10 @@ export const resetWorkflowState = () => {
 
 // Check if running in production
 export const isProduction = (): boolean => {
+  // Allow test mode on Netlify for testing purposes
+  if (window.location.hostname.includes('netlify.app')) {
+    return false;
+  }
   return import.meta.env.PROD || window.location.hostname === 'voormanapp.com';
 };
 

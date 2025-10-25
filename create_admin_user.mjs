@@ -1,147 +1,87 @@
-/**
- * Create admin user using Supabase Admin API
- * This ensures proper password hashing and authentication
- */
-
+// Create admin user for login
 import { createClient } from '@supabase/supabase-js';
-import dotenv from 'dotenv';
 
-// Load .env and .env.local files
-dotenv.config();
-dotenv.config({ path: '.env.local' });
+const supabaseUrl = 'http://127.0.0.1:54321';
+const supabaseServiceKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZS1kZW1vIiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImV4cCI6MTk4MzgxMjk5Nn0.EGIM3raZtqoIvoXld3b3C6p7yWUV1xs3v3C5K2L1Y2E';
 
-// Use Service Role Key (admin privileges)
-const supabaseUrl = process.env.VITE_SUPABASE_URL;
-const supabaseServiceKey = process.env.VITE_SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY;
-
-if (!supabaseUrl || !supabaseServiceKey) {
-  console.error('❌ Missing Supabase credentials in .env file');
-  console.error('Required: VITE_SUPABASE_URL and VITE_SUPABASE_SERVICE_ROLE_KEY');
-  process.exit(1);
-}
-
-const supabase = createClient(supabaseUrl, supabaseServiceKey, {
-  auth: {
-    autoRefreshToken: false,
-    persistSession: false
-  }
-});
+const supabase = createClient(supabaseUrl, supabaseServiceKey);
 
 async function createAdminUser() {
-  console.log('🔧 Creating admin user via Supabase Auth API...\n');
-
-  const email = 'admin.test@voormanapp.nl';
-  const password = 'AdminTest123!';
-  const fullName = 'Admin Test';
+  console.log('👤 Creating admin user for login...\n');
 
   try {
-    // Step 1: Create user via Auth Admin API
-    console.log(`📧 Creating user: ${email}`);
+    // Check if admin user already exists
+    const { data: existingUser } = await supabase.auth.admin.getUserByEmail('admin@voormanapp.nl');
+    
+    if (existingUser.user) {
+      console.log('✅ Admin user already exists');
+      console.log(`📧 Email: ${existingUser.user.email}`);
+      console.log(`🆔 ID: ${existingUser.user.id}`);
+      return;
+    }
 
-    const { data: userData, error: signUpError } = await supabase.auth.admin.createUser({
-      email: email,
-      password: password,
-      email_confirm: true, // Auto-confirm email
+    // Create admin user
+    const { data, error } = await supabase.auth.admin.createUser({
+      email: 'admin@voormanapp.nl',
+      password: 'admin123',
+      email_confirm: true,
       user_metadata: {
-        full_name: fullName
+        name: 'Admin User',
+        role: 'ADMIN'
       }
     });
 
-    if (signUpError) {
-      if (signUpError.message?.includes('already registered')) {
-        console.log('⚠️  User already exists. Trying to update password...');
-
-        // Get existing user
-        const { data: users } = await supabase.auth.admin.listUsers();
-        const existingUser = users.users.find(u => u.email === email);
-
-        if (existingUser) {
-          // Update password
-          const { error: updateError } = await supabase.auth.admin.updateUserById(
-            existingUser.id,
-            { password: password }
-          );
-
-          if (updateError) {
-            throw updateError;
-          }
-
-          console.log('✅ Password updated for existing user');
-          console.log(`   User ID: ${existingUser.id}`);
-
-          // Continue with the existing user
-          await setupUserRoles(existingUser.id, email, fullName);
-          return;
-        }
-      }
-      throw signUpError;
+    if (error) {
+      console.error('❌ Error creating admin user:', error.message);
+      return;
     }
 
-    console.log('✅ User created successfully!');
-    console.log(`   User ID: ${userData.user.id}`);
-    console.log(`   Email: ${userData.user.email}`);
+    console.log('✅ Admin user created successfully!');
+    console.log(`📧 Email: ${data.user.email}`);
+    console.log(`🆔 ID: ${data.user.id}`);
+    console.log(`🔑 Password: admin123`);
 
-    // Step 2: Setup user roles and profile
-    await setupUserRoles(userData.user.id, email, fullName);
-
-  } catch (error) {
-    console.error('❌ Error creating admin user:', error.message);
-    process.exit(1);
-  }
-}
-
-async function setupUserRoles(userId, email, fullName) {
-  console.log('\n📋 Setting up user profile and roles...');
-
-  try {
-    // Create/update profile
+    // Create profile for admin user
     const { error: profileError } = await supabase
       .from('profiles')
-      .upsert({
-        id: userId,
-        email: email,
-        full_name: fullName
-      }, {
-        onConflict: 'id'
+      .insert({
+        id: data.user.id,
+        email: data.user.email,
+        name: 'Admin User',
+        role: 'ADMIN',
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString()
       });
 
     if (profileError) {
-      console.error('⚠️  Profile error:', profileError.message);
+      console.log('⚠️ Profile creation failed (table might not exist):', profileError.message);
     } else {
-      console.log('✅ Profile created');
+      console.log('✅ Admin profile created');
     }
 
-    // Add roles: ADMIN, OFFICE, FOREMAN
-    const roles = ['ADMIN', 'OFFICE', 'FOREMAN'];
+    // Create user role
+    const { error: roleError } = await supabase
+      .from('user_roles')
+      .insert({
+        user_id: data.user.id,
+        role: 'ADMIN',
+        created_at: new Date().toISOString()
+      });
 
-    for (const role of roles) {
-      const { error: roleError } = await supabase
-        .from('user_roles')
-        .upsert({
-          user_id: userId,
-          role: role
-        }, {
-          onConflict: 'user_id,role'
-        });
-
-      if (roleError) {
-        console.error(`⚠️  Role ${role} error:`, roleError.message);
-      } else {
-        console.log(`✅ Role added: ${role}`);
-      }
+    if (roleError) {
+      console.log('⚠️ User role creation failed (table might not exist):', roleError.message);
+    } else {
+      console.log('✅ Admin role assigned');
     }
 
-    console.log('\n✅ Admin user setup complete!');
-    console.log('\n📝 Login credentials:');
-    console.log(`   Email: ${email}`);
-    console.log(`   Password: AdminTest123!`);
-    console.log('\n🚀 You can now log in to the application');
+    console.log('\n🎉 Admin user setup complete!');
+    console.log('📝 Login credentials:');
+    console.log('   Email: admin@voormanapp.nl');
+    console.log('   Password: admin123');
 
   } catch (error) {
-    console.error('❌ Error setting up user roles:', error.message);
-    throw error;
+    console.error('❌ Unexpected error:', error.message);
   }
 }
 
-// Run the script
-createAdminUser();
+createAdminUser().catch(console.error);
