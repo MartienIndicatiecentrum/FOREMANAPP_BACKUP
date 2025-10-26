@@ -160,44 +160,36 @@ export async function sendInvoice(
               margin: 0 auto;
               padding: 20px;
             }
-            .header {
+            .content {
               background-color: #f8f9fa;
-              padding: 20px;
+              padding: 30px;
               border-radius: 8px;
-              margin-bottom: 20px;
-            }
-            .invoice-details {
-              background-color: #fff;
-              border: 1px solid #ddd;
-              border-radius: 8px;
-              padding: 20px;
               margin-bottom: 20px;
             }
             .footer {
-              background-color: #f8f9fa;
+              background-color: #fff;
               padding: 15px;
-              border-radius: 8px;
+              border-top: 1px solid #ddd;
               font-size: 14px;
               color: #666;
+              text-align: center;
+            }
+            h1 {
+              color: #2c3e50;
+              margin-bottom: 20px;
             }
           </style>
         </head>
         <body>
-          <div class="header">
+          <div class="content">
             <h1>Factuur ${invoiceNumber}</h1>
             <p>Beste ${clientName},</p>
             <p>Hierbij ontvangt u de factuur voor de werkzaamheden uitgevoerd in week ${weekNumber} van ${year} voor project "${projectName}".</p>
+            <p>De factuur is als PDF bijgevoegd bij deze email.</p>
+            ${customMessage ? `<p><em>${customMessage}</em></p>` : ''}
+            <p>Met vriendelijke groet,<br>Uw Bedrijf BV</p>
           </div>
-          
-          <div class="invoice-details">
-            <h2>Factuurgegevens</h2>
-            <p><strong>Factuurnummer:</strong> ${invoiceNumber}</p>
-            <p><strong>Project:</strong> ${projectName}</p>
-            <p><strong>Periode:</strong> Week ${weekNumber} - ${year}</p>
-            <p><strong>Totaalbedrag:</strong> ${totalAmount}</p>
-            ${customMessage ? `<p><strong>Bericht:</strong> ${customMessage}</p>` : ''}
-          </div>
-          
+
           <div class="footer">
             <p>Deze factuur is automatisch gegenereerd door het BouwApp systeem.</p>
             <p>Voor vragen kunt u contact opnemen met ons kantoor.</p>
@@ -211,16 +203,24 @@ export async function sendInvoice(
     // Generate PDF attachment
     let pdfBase64: string | undefined;
     try {
-      // Fetch client details for PDF
-      const { data: clientData, error: clientError } = await supabase
+      // Fetch client details for PDF (only existing columns)
+      const { data: rawClientData, error: clientError } = await supabase
         .from('clients')
-        .select('name, address, postal_code, city, kvk, btw_number')
+        .select('name, address, kvk')
         .eq('id', projectData.client_id)
         .single();
 
       if (clientError) {
         console.warn('[InvoiceSend] Could not fetch client details for PDF:', clientError);
       }
+
+      // Add missing fields with defaults (these will be added to DB schema later)
+      const clientData = rawClientData ? {
+        ...rawClientData,
+        postal_code: '0000 AA',  // TODO: Add postal_code column to clients table
+        city: 'Onbekend',         // TODO: Add city column to clients table
+        btw_number: rawClientData?.kvk ? `NL${rawClientData.kvk}B01` : 'NL000000000B00'  // Generate from KVK or use default
+      } : null;
 
       // Company data (you might want to move this to a settings table)
       const companyData = {

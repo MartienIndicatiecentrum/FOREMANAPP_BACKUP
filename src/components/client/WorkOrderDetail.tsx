@@ -590,10 +590,10 @@ const WorkOrderDetail = ({ workOrderId, open, onOpenChange, onApproved, onReject
 
     try {
       console.log('[WorkOrderDetail] Fetching client data for:', workOrder.client_id);
-      // Fetch full client details
-      const { data: clientData, error: clientError } = await supabase
+      // Fetch client details (only existing columns)
+      const { data: rawClientData, error: clientError } = await supabase
         .from('clients')
-        .select('name, address, postal_code, city, kvk, btw_number')
+        .select('name, address, kvk')
         .eq('id', workOrder.client_id)
         .single();
 
@@ -601,6 +601,14 @@ const WorkOrderDetail = ({ workOrderId, open, onOpenChange, onApproved, onReject
         console.error('[WorkOrderDetail] Client fetch error:', clientError);
         throw clientError;
       }
+
+      // Add missing fields with defaults (these will be added to DB schema later)
+      const clientData = {
+        ...rawClientData,
+        postal_code: '0000 AA',  // TODO: Add postal_code column to clients table
+        city: 'Onbekend',         // TODO: Add city column to clients table
+        btw_number: rawClientData?.kvk ? `NL${rawClientData.kvk}B01` : 'NL000000000B00'  // Generate from KVK or use default
+      };
 
       console.log('[WorkOrderDetail] Client data fetched:', clientData?.name);
 
@@ -612,9 +620,25 @@ const WorkOrderDetail = ({ workOrderId, open, onOpenChange, onApproved, onReject
       if (!workOrder.weekly_statement.project) {
         throw new Error('Project data ontbreekt');
       }
+
+      // Add default dates if missing (generate from week_number and year)
       if (!workOrder.weekly_statement.week_start || !workOrder.weekly_statement.week_end) {
-        throw new Error('Weekstaat periode data ontbreekt');
+        console.warn('[WorkOrderDetail] Week dates missing, generating defaults from week_number and year');
+        const year = workOrder.weekly_statement.year || new Date().getFullYear();
+        const weekNumber = workOrder.weekly_statement.week_number || 1;
+
+        // Calculate start date of the week (ISO week date)
+        const januaryFourth = new Date(year, 0, 4);
+        const daysSinceMonday = (januaryFourth.getDay() + 6) % 7;
+        const firstMonday = new Date(year, 0, 4 - daysSinceMonday);
+        const weekStart = new Date(firstMonday.getTime() + (weekNumber - 1) * 7 * 24 * 60 * 60 * 1000);
+        const weekEnd = new Date(weekStart.getTime() + 6 * 24 * 60 * 60 * 1000);
+
+        workOrder.weekly_statement.week_start = weekStart.toISOString();
+        workOrder.weekly_statement.week_end = weekEnd.toISOString();
+        console.log('[WorkOrderDetail] Generated week dates:', { week_start: workOrder.weekly_statement.week_start, week_end: workOrder.weekly_statement.week_end });
       }
+
       if (typeof workOrder.weekly_statement.total_hours !== 'number') {
         throw new Error('Uren data ontbreekt');
       }

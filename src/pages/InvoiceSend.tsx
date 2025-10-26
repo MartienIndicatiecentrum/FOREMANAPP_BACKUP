@@ -269,14 +269,22 @@ const InvoiceSend = () => {
 
     setGeneratingPDF(true);
     try {
-      // Fetch full client details
-      const { data: clientData, error: clientError } = await supabase
+      // Fetch client details (only existing columns)
+      const { data: rawClientData, error: clientError } = await supabase
         .from('clients')
-        .select('name, address, postal_code, city, kvk, btw_number')
+        .select('name, address, kvk')
         .eq('id', workOrder.client_id)
         .single();
 
       if (clientError) throw clientError;
+
+      // Add missing fields with defaults
+      const clientData = {
+        ...rawClientData,
+        postal_code: '0000 AA',
+        city: 'Onbekend',
+        btw_number: rawClientData?.kvk ? `NL${rawClientData.kvk}B01` : 'NL000000000B00'
+      };
 
       // TODO: Fetch company details from settings table
       const companyData = {

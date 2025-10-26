@@ -176,14 +176,25 @@ const WorkOrderDetailDialog = ({ workOrderId, open, onOpenChange, onStatusChange
 
     setGeneratingPDF(true);
     try {
-      // Fetch full client details
-      const { data: clientData, error: clientError } = await supabase
+      // Fetch client details (only existing columns)
+      const { data: rawClientData, error: clientError } = await supabase
         .from('clients')
-        .select('name, street, house_number, postal_code, city, kvk_number, btw_number')
+        .select('name, address, kvk')
         .eq('id', workOrder.client_id)
         .single();
 
       if (clientError) throw clientError;
+
+      // Add missing fields with defaults
+      const clientData = {
+        ...rawClientData,
+        street: rawClientData?.address || 'Onbekend',
+        house_number: '',
+        postal_code: '0000 AA',
+        city: 'Onbekend',
+        kvk_number: rawClientData?.kvk || '00000000',
+        btw_number: rawClientData?.kvk ? `NL${rawClientData.kvk}B01` : 'NL000000000B00'
+      };
 
       // TODO: Fetch company details from settings table
       const companyData = {

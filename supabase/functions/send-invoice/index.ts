@@ -67,9 +67,11 @@ serve(async (req) => {
       SUPABASE_SERVICE_ROLE_KEY!
     )
 
-    // Fetch work order details using direct SQL query
+    // Fetch work order details using separate queries for better error handling
     console.log('[send-invoice] Fetching work order details for ID:', workOrderId)
-    const { data: workOrderData, error: fetchError } = await supabase
+    
+    // First, get the work order
+    const { data: workOrderData, error: workOrderError } = await supabase
       .from('work_orders')
       .select(`
         id,
@@ -78,29 +80,20 @@ serve(async (req) => {
         btw_percentage,
         btw_amount,
         total_including_btw,
-        weekly_statements!inner(
-          week_number,
-          year,
-          projects!inner(
-            name,
-            clients!inner(
-              name
-            )
-          )
-        )
+        weekly_statement_id
       `)
       .eq('id', workOrderId)
       .single()
 
-    console.log('[send-invoice] Query result:', { workOrderData, fetchError })
+    console.log('[send-invoice] Work order query result:', { workOrderData, workOrderError })
 
-    if (fetchError) {
-      console.error('[send-invoice] Error fetching work order:', fetchError)
+    if (workOrderError) {
+      console.error('[send-invoice] Error fetching work order:', workOrderError)
       return new Response(
         JSON.stringify({ 
           success: false, 
-          error: `Failed to fetch work order: ${fetchError.message}`,
-          debug: { workOrderId, fetchError }
+          error: `Failed to fetch work order: ${workOrderError.message}`,
+          debug: { workOrderId, workOrderError }
         }),
         { headers: { ...corsHeaders, 'Content-Type': 'application/json' }, status: 400 },
       )
@@ -111,21 +104,96 @@ serve(async (req) => {
       return new Response(
         JSON.stringify({ 
           success: false, 
-          error: 'Work order not found or not approved',
+          error: 'Work order not found',
           debug: { workOrderId, workOrderData }
         }),
         { headers: { ...corsHeaders, 'Content-Type': 'application/json' }, status: 404 },
       )
     }
 
-    console.log('[send-invoice] Work order fetched successfully')
+    // Get the weekly statement
+    const { data: weeklyStatementData, error: weeklyStatementError } = await supabase
+      .from('weekly_statements')
+      .select(`
+        id,
+        week_number,
+        year,
+        project_id
+      `)
+      .eq('id', workOrderData.weekly_statement_id)
+      .single()
 
-    // Extract data from the nested structure
+    console.log('[send-invoice] Weekly statement query result:', { weeklyStatementData, weeklyStatementError })
+
+    if (weeklyStatementError) {
+      console.error('[send-invoice] Error fetching weekly statement:', weeklyStatementError)
+      return new Response(
+        JSON.stringify({ 
+          success: false, 
+          error: `Failed to fetch weekly statement: ${weeklyStatementError.message}`,
+          debug: { workOrderId, weeklyStatementError }
+        }),
+        { headers: { ...corsHeaders, 'Content-Type': 'application/json' }, status: 400 },
+      )
+    }
+
+    // Get the project
+    const { data: projectData, error: projectError } = await supabase
+      .from('projects')
+      .select(`
+        id,
+        name,
+        client_id
+      `)
+      .eq('id', weeklyStatementData.project_id)
+      .single()
+
+    console.log('[send-invoice] Project query result:', { projectData, projectError })
+
+    if (projectError) {
+      console.error('[send-invoice] Error fetching project:', projectError)
+      return new Response(
+        JSON.stringify({ 
+          success: false, 
+          error: `Failed to fetch project: ${projectError.message}`,
+          debug: { workOrderId, projectError }
+        }),
+        { headers: { ...corsHeaders, 'Content-Type': 'application/json' }, status: 400 },
+      )
+    }
+
+    // Get the client
+    const { data: clientData, error: clientError } = await supabase
+      .from('clients')
+      .select(`
+        id,
+        name
+      `)
+      .eq('id', projectData.client_id)
+      .single()
+
+    console.log('[send-invoice] Client query result:', { clientData, clientError })
+
+    if (clientError) {
+      console.error('[send-invoice] Error fetching client:', clientError)
+      return new Response(
+        JSON.stringify({ 
+          success: false, 
+          error: `Failed to fetch client: ${clientError.message}`,
+          debug: { workOrderId, clientError }
+        }),
+        { headers: { ...corsHeaders, 'Content-Type': 'application/json' }, status: 400 },
+      )
+    }
+
+    console.log('[send-invoice] All data fetched successfully')
+
+    // Extract data from the separate queries
     const workOrder = workOrderData
-    const projectName = workOrder.weekly_statements?.projects?.name || 'Onbekend Project'
-    const clientName = workOrder.weekly_statements?.projects?.clients?.name || 'Onbekend Klant'
-    const weekNumber = workOrder.weekly_statements?.week_number || 0
-    const year = workOrder.weekly_statements?.year || new Date().getFullYear()
+    const projectName = projectData?.name || 'Onbekend Project'
+    const clientName = clientData?.name || 'Onbekend Klant'
+    const weekNumber = weeklyStatementData?.week_number || 0
+    const year = weeklyStatementData?.year || new Date().getFullYear()
 
     console.log('[send-invoice] Extracted data:', {
       projectName,
@@ -155,44 +223,36 @@ serve(async (req) => {
               margin: 0 auto;
               padding: 20px;
             }
-            .header {
+            .content {
               background-color: #f8f9fa;
-              padding: 20px;
+              padding: 30px;
               border-radius: 8px;
-              margin-bottom: 20px;
-            }
-            .invoice-details {
-              background-color: #fff;
-              border: 1px solid #ddd;
-              border-radius: 8px;
-              padding: 20px;
               margin-bottom: 20px;
             }
             .footer {
-              background-color: #f8f9fa;
+              background-color: #fff;
               padding: 15px;
-              border-radius: 8px;
+              border-top: 1px solid #ddd;
               font-size: 14px;
               color: #666;
+              text-align: center;
+            }
+            h1 {
+              color: #2c3e50;
+              margin-bottom: 20px;
             }
           </style>
         </head>
         <body>
-          <div class="header">
+          <div class="content">
             <h1>Factuur ${invoiceNumber}</h1>
             <p>Beste ${clientName},</p>
             <p>Hierbij ontvangt u de factuur voor de werkzaamheden uitgevoerd in week ${weekNumber} van ${year} voor project "${projectName}".</p>
+            <p>De factuur is als PDF bijgevoegd bij deze email.</p>
+            ${customMessage ? `<p><em>${customMessage}</em></p>` : ''}
+            <p>Met vriendelijke groet,<br>Uw Bedrijf BV</p>
           </div>
-          
-          <div class="invoice-details">
-            <h2>Factuurgegevens</h2>
-            <p><strong>Factuurnummer:</strong> ${invoiceNumber}</p>
-            <p><strong>Project:</strong> ${projectName}</p>
-            <p><strong>Periode:</strong> Week ${weekNumber} - ${year}</p>
-            <p><strong>Totaalbedrag:</strong> ${totalAmount}</p>
-            ${customMessage ? `<p><strong>Bericht:</strong> ${customMessage}</p>` : ''}
-          </div>
-          
+
           <div class="footer">
             <p>Deze factuur is automatisch gegenereerd door het BouwApp systeem.</p>
             <p>Voor vragen kunt u contact opnemen met ons kantoor.</p>
