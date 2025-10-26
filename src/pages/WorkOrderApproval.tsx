@@ -193,19 +193,19 @@ const WorkOrderApproval = () => {
         if (locations && locations.length > 0) {
           const locationIds = locations.map(l => l.id);
 
-          // Fetch timesheets
+          // Fetch timesheets - FIXED: Changed from 'LOCKED' to 'APPROVED'
           const { data: timesheets } = await supabase
             .from('timesheets')
             .select('id, location_id')
             .in('location_id', locationIds)
             .gte('date', weeklyStatementData.week_start)
             .lte('date', weeklyStatementData.week_end)
-            .eq('status', 'LOCKED');
+            .eq('status', 'APPROVED');
 
           if (timesheets && timesheets.length > 0) {
             const timesheetIds = timesheets.map(t => t.id);
 
-            // Fetch timesheet entries
+            // Fetch timesheet entries - FIXED: Added custom_hourly_rate and staff.hourly_rate
             const { data: entries } = await supabase
               .from('timesheet_entries')
               .select(`
@@ -213,7 +213,8 @@ const WorkOrderApproval = () => {
                 timesheet_id,
                 regular_hours,
                 hours_decimal,
-                staff:staff_id(name),
+                custom_hourly_rate,
+                staff:staff_id(name, hourly_rate),
                 function:function_id(label)
               `)
               .in('timesheet_id', timesheetIds);
@@ -233,26 +234,69 @@ const WorkOrderApproval = () => {
               `)
               .in('timesheet_id', timesheetIds);
 
-            // Fetch rate cards
-            const { data: rateCards } = await supabase
-              .from('rate_cards')
-              .select('*')
-              .or(`scope.eq.GLOBAL,and(scope.eq.PROJECT,scope_id.eq.${weeklyStatementData.project_id})`);
+            // Fetch rate cards for machines
+            const machineIds = [...new Set(machineData?.map(m => m.machine_id).filter(Boolean))] || [];
+            let rateCardsMap: Record<string, any> = {};
+
+            if (machineIds.length > 0) {
+              const { data: rateCards } = await supabase
+                .from('rate_cards')
+                .select('*')
+                .in('machine_id', machineIds)
+                .or(`scope.eq.GLOBAL,project_id.eq.${weeklyStatementData.project_id}`)
+                .eq('is_active', true);
+
+              if (rateCards) {
+                machineIds.forEach(machineId => {
+                  const projectRate = rateCards.find(rc => rc.machine_id === machineId && rc.project_id === weeklyStatementData.project_id);
+                  const globalRate = rateCards.find(rc => rc.machine_id === machineId && rc.scope === 'GLOBAL');
+                  rateCardsMap[machineId] = projectRate || globalRate || null;
+                });
+              }
+            }
+
+            // Helper function to get overtime multiplier
+            const getOvertimeMultiplier = (overtimeType: string): number => {
+              switch (overtimeType) {
+                case 'weekdag':
+                  return 1.5;
+                case 'zaterdag':
+                  return 1.75;
+                case 'zondag':
+                case 'feestdag':
+                  return 2.0;
+                default:
+                  return 1.5;
+              }
+            };
 
             // Process entries to create detailed breakdown
             timesheetEntries = (entries || []).map(entry => {
-              const hourlyRate = 50; // Default rate, should be fetched from rate cards
+              // FIXED: Use custom_hourly_rate if available, otherwise fall back to staff.hourly_rate
+              const hourlyRate = entry.custom_hourly_rate ?? (entry.staff as any)?.hourly_rate ?? 50;
               const regularHours = entry.regular_hours || entry.hours_decimal || 0;
               const regularCost = regularHours * hourlyRate;
 
-              // Calculate overtime costs
+              console.log(`💰 [WorkOrderApproval] Entry for ${(entry.staff as any)?.name}:`, {
+                custom_hourly_rate: entry.custom_hourly_rate,
+                staff_hourly_rate: (entry.staff as any)?.hourly_rate,
+                effective_rate: hourlyRate,
+                regular_hours: regularHours,
+                regular_cost: regularCost
+              });
+
+              // Calculate overtime costs - FIXED: Use correct multipliers
               const entryOvertime = overtimeData?.filter(ot => ot.timesheet_entry_id === entry.id) || [];
               let overtimeHours = 0;
               let overtimeCost = 0;
               const overtimeDetails = entryOvertime.map(ot => {
                 const otHours = ot.qty_hours || 0;
                 overtimeHours += otHours;
-                const otCost = otHours * hourlyRate * 1.5; // Simplified overtime calculation
+                const multiplier = getOvertimeMultiplier(ot.overtime_type);
+                // Calculate: base pay + overtime premium
+                const basePay = otHours * hourlyRate;
+                const overtimePremium = basePay * (multiplier - 1);
+                const otCost = basePay + overtimePremium;
                 overtimeCost += otCost;
                 return {
                   day: ot.day || '',
@@ -262,16 +306,33 @@ const WorkOrderApproval = () => {
                 };
               });
 
-              // Calculate machine costs
+              // Calculate machine costs - FIXED: Use rate cards
               const entryMachines = machineData?.filter(m => m.timesheet_entry_id === entry.id) || [];
               let machineCost = 0;
               const machineDetails = entryMachines.map(m => {
                 const hours = m.qty_hours || 0;
                 const days = m.qty_days || 0;
-                const cost = (hours * 50) + (days * 400); // Simplified calculation
+                const rateCard = rateCardsMap[m.machine_id];
+                const hourlyMachineRate = rateCard?.rate_hour || rateCard?.rate || 50;
+                const dailyMachineRate = rateCard?.rate_day || rateCard?.rate || 400;
+
+                let cost = 0;
+                if (hours > 0 && days > 0) {
+                  cost = (hours * hourlyMachineRate) + (days * dailyMachineRate);
+                } else if (hours > 0) {
+                  if ((m.machine as any)?.unit === 'DAY') {
+                    const daysFromHours = hours / 8;
+                    cost = daysFromHours * dailyMachineRate;
+                  } else {
+                    cost = hours * hourlyMachineRate;
+                  }
+                } else if (days > 0) {
+                  cost = days * dailyMachineRate;
+                }
+
                 machineCost += cost;
                 return {
-                  name: m.machine?.name || '',
+                  name: (m.machine as any)?.name || '',
                   hours: hours > 0 ? hours : undefined,
                   days: days > 0 ? days : undefined,
                   cost
