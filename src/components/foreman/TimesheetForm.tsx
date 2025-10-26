@@ -196,7 +196,6 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
   const [zzpKvk, setZzpKvk] = useState('');
   const [zzpBtw, setZzpBtw] = useState('');
   const [savingNewStaff, setSavingNewStaff] = useState(false);
-  const [debugInfo, setDebugInfo] = useState<string>('');
 
   // New Location dialog state
   const [showNewLocationDialog, setShowNewLocationDialog] = useState(false);
@@ -387,10 +386,8 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
         variant: 'destructive',
       });
     }, 8000);
-    let debugLog = '';
     try {
       // Use session from useAuth hook instead of querying directly
-      debugLog += `🔐 Auth: ${!!session ? 'YES' : 'NO'} | User: ${session?.user?.email || user?.email || 'None'}\n`;
       console.log('🔐 Auth Session:', {
         authenticated: !!session,
         user: session?.user?.email || user?.email,
@@ -404,12 +401,6 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
         .select('id, name, is_active, zzp')
         .eq('is_active', true)
         .order('name');
-
-      debugLog += `🔍 Query Status: ${staffRes.status || 'unknown'}\n`;
-      debugLog += `📊 Total Records: ${staffRes.data?.length || 0}\n`;
-      if (staffRes.error) {
-        debugLog += `❌ Error: ${staffRes.error.message}\n`;
-      }
 
       console.log('🔍 RAW Staff Query Result:', {
         data: staffRes.data,
@@ -524,8 +515,6 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
       if (staffRes.data) {
         // RPC function already filters for active = true
         const activeStaff = staffRes.data;
-        debugLog += `✅ Active Staff (via RPC): ${activeStaff.length}\n`;
-        debugLog += `📋 Names: ${activeStaff.map((s: any) => s.name).join(', ')}\n`;
 
         console.log('✅ Staff Count (from RPC):', staffRes.data.length);
         console.log('📋 All Staff:', staffRes.data);
@@ -535,7 +524,6 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
         const duplicates = names.filter((name, index) => names.indexOf(name) !== index);
         if (duplicates.length > 0) {
           console.warn('⚠️ Duplicate staff names found:', duplicates);
-          debugLog += `⚠️ Duplicates: ${duplicates.join(', ')}\n`;
         }
 
         setStaff(activeStaff);
@@ -581,12 +569,8 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
       } catch (emailError) {
         console.warn('⚠️ Failed to load saved emails (non-critical):', emailError);
       }
-
-      setDebugInfo(debugLog);
     } catch (error) {
       console.error('❌ Fatal Error fetching data:', error);
-      debugLog += `💥 Fatal Error: ${error}\n`;
-      setDebugInfo(debugLog);
       toast({
         title: 'Fout bij laden',
         description: 'Kon gegevens niet laden',
@@ -2324,29 +2308,6 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
 
   return (
     <div className="space-y-6">
-      {/* DEBUG PANEL - Shows staff query info */}
-      {debugInfo && (
-        <Card className="p-4 bg-blue-50 border-blue-300">
-          <div className="flex items-start justify-between">
-            <div>
-              <h4 className="font-semibold text-blue-900 mb-2">🔍 Debug Info (Staff Query)</h4>
-              <pre className="text-xs text-blue-800 whitespace-pre-wrap font-mono">{debugInfo}</pre>
-              <p className="text-xs text-blue-600 mt-2">
-                Verwacht: 13 actieve medewerkers | Ontvangen: {staff.length} medewerkers
-              </p>
-            </div>
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => setDebugInfo('')}
-              className="text-blue-600"
-            >
-              ✕
-            </Button>
-          </div>
-        </Card>
-      )}
-
       {localStorage.getItem('timesheetFormData') && !timesheetId && !existingTimesheetId && (
         <div className="bg-amber-50 border border-amber-200 p-4 rounded-lg flex items-start gap-3">
           <AlertTriangle className="h-5 w-5 text-amber-600 mt-0.5" />

@@ -13,8 +13,6 @@ import { TestModeToggle } from '@/components/test-mode/TestModeToggle';
 import { TestModeMenu } from '@/components/test-mode/TestModeMenu';
 import { WorkflowNavigatorToggle } from '@/components/workflow/WorkflowNavigatorToggle';
 import { PortalSwitcher } from '@/components/ui/portal-switcher';
-import { EnvDebug } from '@/components/EnvDebug';
-import { DebugPanel } from '@/components/debug/DebugPanel';
 import { safeTestModeCheck, isProduction } from '@/lib/test-mode';
 import { checkAutoNavigate } from '@/lib/workflow-navigator';
 
@@ -141,8 +139,8 @@ const Foreman = () => {
 
       <main id="main-content" className="container mx-auto px-4 py-6 max-w-4xl">
         {/* Environment Debug - Temporary */}
-        {!isProduction() && <EnvDebug />}
-        
+        {/* {!isProduction() && <EnvDebug />} */}
+
         {/* Test Mode Toggle */}
         {safeTestModeCheck() && (
           <div className="mb-6">
@@ -193,7 +191,7 @@ const Foreman = () => {
       </main>
 
       {/* Debug Panel - Shows data loading status */}
-      {!isProduction() && <DebugPanel />}
+      {/* {!isProduction() && <DebugPanel />} */}
     </div>
   );
 };
