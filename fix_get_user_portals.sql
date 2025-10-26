@@ -25,7 +25,7 @@ BEGIN
             WHEN 'ADMIN' THEN '/admin'
             WHEN 'OFFICE' THEN '/office'
             WHEN 'FOREMAN' THEN '/foreman'
-            WHEN 'CLIENT' THEN '/client'
+            WHEN 'CLIENT' THEN '/portal'
         END as route,
         CASE ur.role
             WHEN 'ADMIN' THEN 'shield'

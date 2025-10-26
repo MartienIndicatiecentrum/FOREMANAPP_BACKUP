@@ -58,6 +58,7 @@ interface TimesheetEntry {
   regular_hours: number;
   overtime_hours: number;
   notes: string;
+  custom_hourly_rate: number | null;
   staff: {
     name: string;
     hourly_rate: number | null;
@@ -95,6 +96,11 @@ interface Timesheet {
 }
 
 // Helper functions for cost calculations
+const getEffectiveHourlyRate = (entry: TimesheetEntry): number | null => {
+  // Use custom_hourly_rate if available, otherwise fall back to staff.hourly_rate
+  return entry.custom_hourly_rate ?? entry.staff?.hourly_rate ?? null;
+};
+
 const getOvertimeMultiplier = (overtimeType: string): number => {
   switch (overtimeType) {
     case 'weekdag':
@@ -211,6 +217,7 @@ const TimesheetApproval = () => {
             regular_hours,
             overtime_hours,
             notes,
+            custom_hourly_rate,
             staff(name, hourly_rate),
             functions(name)
           )
@@ -409,8 +416,8 @@ const TimesheetApproval = () => {
         for (const entry of timesheet.timesheet_entries) {
           totalHours += entry.regular_hours;
 
-          // Calculate regular hours cost
-          const hourlyRate = (entry.staff as any)?.hourly_rate || 0;
+          // Calculate regular hours cost using custom or default hourly rate
+          const hourlyRate = getEffectiveHourlyRate(entry) || 0;
           if (hourlyRate) {
             totalStaffCosts += entry.regular_hours * hourlyRate;
           }
@@ -558,7 +565,8 @@ const TimesheetApproval = () => {
   const getTotalRegularCost = (): number => {
     if (!timesheet) return 0;
     return timesheet.timesheet_entries.reduce((sum, entry) => {
-      const cost = calculateRegularHoursCost(entry.regular_hours, (entry.staff as any)?.hourly_rate);
+      const hourlyRate = getEffectiveHourlyRate(entry);
+      const cost = calculateRegularHoursCost(entry.regular_hours, hourlyRate);
       return sum + cost;
     }, 0);
   };
@@ -566,9 +574,10 @@ const TimesheetApproval = () => {
   const getTotalOvertimeCost = (): number => {
     if (!timesheet) return 0;
     return timesheet.timesheet_entries.reduce((sum, entry) => {
+      const hourlyRate = getEffectiveHourlyRate(entry);
       const cost = calculateOvertimeCost(
         entry.overtime_hours_details || [],
-        (entry.staff as any)?.hourly_rate
+        hourlyRate
       );
       return sum + cost;
     }, 0);
@@ -744,17 +753,20 @@ const TimesheetApproval = () => {
                         <p className="text-sm text-muted-foreground">
                           Functie: {(entry.functions as any)?.name}
                         </p>
-                        {(entry.staff as any)?.hourly_rate && (
+                        {getEffectiveHourlyRate(entry) && (
                           <p className="text-xs text-muted-foreground mt-1">
-                            Uurloon: €{(entry.staff as any).hourly_rate.toFixed(2)}/u
+                            Uurloon: €{getEffectiveHourlyRate(entry)!.toFixed(2)}/u
+                            {entry.custom_hourly_rate && (
+                              <span className="ml-1 text-orange-600">(aangepast)</span>
+                            )}
                           </p>
                         )}
                       </div>
                       <div className="text-right">
                         <p className="text-lg font-bold">{entry.regular_hours.toFixed(2)}u</p>
-                        {(entry.staff as any)?.hourly_rate && (
+                        {getEffectiveHourlyRate(entry) && (
                           <p className="text-sm text-primary font-semibold">
-                            €{calculateRegularHoursCost(entry.regular_hours, (entry.staff as any)?.hourly_rate).toFixed(2)}
+                            €{calculateRegularHoursCost(entry.regular_hours, getEffectiveHourlyRate(entry)).toFixed(2)}
                           </p>
                         )}
                       </div>
@@ -777,7 +789,7 @@ const TimesheetApproval = () => {
                         <div className="space-y-1 text-xs">
                           {entry.overtime_hours_details.map((overtime) => {
                             const multiplier = getOvertimeMultiplier(overtime.overtime_type);
-                            const hourlyRate = (entry.staff as any)?.hourly_rate || 0;
+                            const hourlyRate = getEffectiveHourlyRate(entry) || 0;
                             const hours = overtime.qty_hours || 0;
                             // Calculate: base pay + overtime premium
                             const basePay = hours * hourlyRate;
@@ -801,7 +813,7 @@ const TimesheetApproval = () => {
                           })}
                           <div className="pt-1 border-t border-orange-300 flex justify-between font-semibold">
                             <span>Totaal overuren:</span>
-                            <span>€{calculateOvertimeCost(entry.overtime_hours_details, (entry.staff as any)?.hourly_rate).toFixed(2)}</span>
+                            <span>€{calculateOvertimeCost(entry.overtime_hours_details, getEffectiveHourlyRate(entry)).toFixed(2)}</span>
                           </div>
                         </div>
                       </div>
