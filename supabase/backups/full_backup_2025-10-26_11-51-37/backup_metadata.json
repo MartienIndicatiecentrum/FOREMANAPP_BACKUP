@@ -1,0 +1,19 @@
+{
+  "timestamp": "2025-10-26T10:51:37.582Z",
+  "supabase_url": "https://hongpvcebredljrxtjsi.supabase.co",
+  "tables": [
+    "profiles",
+    "user_roles",
+    "clients",
+    "client_access",
+    "projects",
+    "timesheets",
+    "timesheet_entries",
+    "overtime_hours",
+    "machine_usage",
+    "weekly_statements",
+    "work_orders",
+    "invoices",
+    "invoice_items"
+  ]
+}
