@@ -69,6 +69,7 @@ interface TimesheetEntry {
   regular_hours: number;
   break_minutes: number;
   notes: string;
+  custom_hourly_rate?: number | null; // Custom tarief voor deze entry (override staff tarief)
   overtime_enabled?: boolean;
   overtime_day?: string;
   overtime_hours?: number;
@@ -164,6 +165,8 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
   const [tempOvertimeHours, setTempOvertimeHours] = useState<number>(0);
   const [tempOvertimeEnabled, setTempOvertimeEnabled] = useState<boolean>(false);
   const [tempNotesEnabled, setTempNotesEnabled] = useState<boolean>(false);
+  const [tempCustomHourlyRate, setTempCustomHourlyRate] = useState<number | null>(null);
+  const [tempRateEnabled, setTempRateEnabled] = useState<boolean>(false);
   const [tempIsZzp, setTempIsZzp] = useState<boolean>(false);
   const [lastAddedStaffName, setLastAddedStaffName] = useState<string>('');
   const [showMachineConfirm, setShowMachineConfirm] = useState(false);
@@ -1001,6 +1004,7 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
           regular_hours: e.regular_hours,
           break_minutes: e.break_minutes,
           notes: e.notes || '',
+          custom_hourly_rate: (e as any).custom_hourly_rate || null,
           overtime_enabled: e.overtime_enabled || false,
           overtime_day: e.overtime_day || '',
           overtime_hours: e.overtime_hours || 0,
@@ -1136,6 +1140,7 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
       newEntries[pendingEntryIndex].regular_hours = tempHours;
       newEntries[pendingEntryIndex].break_minutes = tempBreakMinutes;
       newEntries[pendingEntryIndex].notes = tempEntryNotes;
+      newEntries[pendingEntryIndex].custom_hourly_rate = tempRateEnabled ? tempCustomHourlyRate : null;
       newEntries[pendingEntryIndex].zzp = tempIsZzp;
 
       // Voor nu: sla eerste overtime op in entry voor backwards compatibility
@@ -1239,6 +1244,8 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
     setTempOvertimeEnabled(false);
     setTempHoursConfirmed(false);
     setTempBreakConfirmed(false);
+    setTempCustomHourlyRate(null);
+    setTempRateEnabled(false);
     setTempIsZzp(false);
   };
 
@@ -1258,6 +1265,8 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
     setTempBreakConfirmed(entry.break_minutes >= 0);
     setTempEntryNotes(entry.notes || '');
     setTempNotesEnabled(!!entry.notes);
+    setTempCustomHourlyRate(entry.custom_hourly_rate || null);
+    setTempRateEnabled(!!entry.custom_hourly_rate);
 
     // Pre-fill machines
     if (entry.machineUsages && entry.machineUsages.length > 0) {
@@ -2025,7 +2034,8 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
                 function_id: e.function_id,
                 regular_hours: e.regular_hours || 0,
                 overtime_hours: 0, // Will be calculated from overtime_hours table
-                notes: e.notes || ''
+                notes: e.notes || '',
+                custom_hourly_rate: e.custom_hourly_rate || null
               };
             }))
             .select()
@@ -3111,6 +3121,57 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
                       <Plus className="h-4 w-4 mr-2" />
                       Machine toevoegen
                     </Button>
+                  </div>
+                )}
+              </div>
+
+              <Separator />
+
+              <div className="space-y-3">
+                <div className="flex items-center space-x-2">
+                  <Checkbox
+                    id="rate-enable"
+                    checked={tempRateEnabled}
+                    onCheckedChange={(checked) => {
+                      setTempRateEnabled(!!checked);
+                      if (!checked) {
+                        setTempCustomHourlyRate(null);
+                      } else {
+                        // Set default to current staff hourly rate
+                        const selectedStaff = staff.find(s => s.id === entries[pendingEntryIndex || 0]?.staff_id);
+                        if (selectedStaff && 'hourly_rate' in selectedStaff) {
+                          setTempCustomHourlyRate((selectedStaff as any).hourly_rate || 25);
+                        } else {
+                          setTempCustomHourlyRate(25);
+                        }
+                      }
+                    }}
+                  />
+                  <Label htmlFor="rate-enable" className="font-semibold cursor-pointer">
+                    Aangepast tarief (optioneel)
+                  </Label>
+                </div>
+
+                {tempRateEnabled && (
+                  <div className="p-3 bg-blue-50 border border-blue-200 rounded-lg space-y-3">
+                    <div className="space-y-2">
+                      <Label htmlFor="custom-rate" className="text-sm">
+                        Uurtarief (€)
+                      </Label>
+                      <Input
+                        id="custom-rate"
+                        type="number"
+                        step="0.50"
+                        min="0"
+                        placeholder="25.00"
+                        value={tempCustomHourlyRate || ''}
+                        onChange={(e) => setTempCustomHourlyRate(parseFloat(e.target.value) || null)}
+                        className="bg-white"
+                      />
+                      <p className="text-xs text-muted-foreground">
+                        Dit tarief wordt gebruikt voor deze specifieke medewerker in plaats van het standaard tarief.
+                      </p>
+                    </div>
                   </div>
                 )}
               </div>
