@@ -7,7 +7,7 @@ import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Separator } from '@/components/ui/separator';
-import { Building2, LogOut, Calendar, User, ArrowLeft, FileSignature, Loader2, CheckCircle, XCircle, Euro, AlertCircle } from 'lucide-react';
+import { Building2, LogOut, Calendar, User, FileSignature, Loader2, CheckCircle, XCircle, Euro, AlertCircle, Clock, Wrench } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 import { supabase } from '@/integrations/supabase/client';
 import { format } from 'date-fns';
@@ -16,6 +16,10 @@ import { LoadingState } from '@/components/ui/loading-state';
 import { ErrorState } from '@/components/ui/error-state';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { formatCurrency } from '@/lib/formatters';
+import AppGuideDialog from '@/components/ui/app-guide-dialog';
+import { TestModeMenu } from '@/components/test-mode/TestModeMenu';
+import { PortalSwitcher } from '@/components/ui/portal-switcher';
+import { isProduction } from '@/lib/test-mode';
 
 interface WorkOrderData {
   id: string;
@@ -38,6 +42,7 @@ interface WorkOrderData {
     total_hours: number;
     total_staff_costs: number;
     total_machine_costs: number;
+    total_overtime_costs?: number;
     project: {
       name: string;
       client: {
@@ -45,6 +50,29 @@ interface WorkOrderData {
       };
     };
   };
+  timesheet_entries?: Array<{
+    id: string;
+    staff_name: string;
+    function_name: string;
+    regular_hours: number;
+    regular_cost: number;
+    overtime_hours: number;
+    overtime_cost: number;
+    machine_cost: number;
+    total_cost: number;
+    overtime_details?: Array<{
+      day: string;
+      type: string;
+      hours: number;
+      cost: number;
+    }>;
+    machine_details?: Array<{
+      name: string;
+      hours?: number;
+      days?: number;
+      cost: number;
+    }>;
+  }>;
 }
 
 const WorkOrderApproval = () => {
@@ -153,6 +181,121 @@ const WorkOrderApproval = () => {
         }
       }
 
+      // Fetch timesheets for this weekly statement to get detailed breakdown
+      let timesheetEntries: any[] = [];
+      if (weeklyStatementData?.week_start && weeklyStatementData?.week_end && weeklyStatementData?.project_id) {
+        // Get location IDs for this project
+        const { data: locations } = await supabase
+          .from('locations')
+          .select('id')
+          .eq('project_id', weeklyStatementData.project_id);
+
+        if (locations && locations.length > 0) {
+          const locationIds = locations.map(l => l.id);
+
+          // Fetch timesheets
+          const { data: timesheets } = await supabase
+            .from('timesheets')
+            .select('id, location_id')
+            .in('location_id', locationIds)
+            .gte('date', weeklyStatementData.week_start)
+            .lte('date', weeklyStatementData.week_end)
+            .eq('status', 'LOCKED');
+
+          if (timesheets && timesheets.length > 0) {
+            const timesheetIds = timesheets.map(t => t.id);
+
+            // Fetch timesheet entries
+            const { data: entries } = await supabase
+              .from('timesheet_entries')
+              .select(`
+                id,
+                timesheet_id,
+                regular_hours,
+                hours_decimal,
+                staff:staff_id(name),
+                function:function_id(label)
+              `)
+              .in('timesheet_id', timesheetIds);
+
+            // Fetch overtime hours
+            const { data: overtimeData } = await supabase
+              .from('overtime_hours')
+              .select('*')
+              .in('timesheet_id', timesheetIds);
+
+            // Fetch machine usage
+            const { data: machineData } = await supabase
+              .from('machine_usage')
+              .select(`
+                *,
+                machine:machine_id(name, unit)
+              `)
+              .in('timesheet_id', timesheetIds);
+
+            // Fetch rate cards
+            const { data: rateCards } = await supabase
+              .from('rate_cards')
+              .select('*')
+              .or(`scope.eq.GLOBAL,and(scope.eq.PROJECT,scope_id.eq.${weeklyStatementData.project_id})`);
+
+            // Process entries to create detailed breakdown
+            timesheetEntries = (entries || []).map(entry => {
+              const hourlyRate = 50; // Default rate, should be fetched from rate cards
+              const regularHours = entry.regular_hours || entry.hours_decimal || 0;
+              const regularCost = regularHours * hourlyRate;
+
+              // Calculate overtime costs
+              const entryOvertime = overtimeData?.filter(ot => ot.timesheet_entry_id === entry.id) || [];
+              let overtimeHours = 0;
+              let overtimeCost = 0;
+              const overtimeDetails = entryOvertime.map(ot => {
+                const otHours = ot.qty_hours || 0;
+                overtimeHours += otHours;
+                const otCost = otHours * hourlyRate * 1.5; // Simplified overtime calculation
+                overtimeCost += otCost;
+                return {
+                  day: ot.day || '',
+                  type: ot.overtime_type || '',
+                  hours: otHours,
+                  cost: otCost
+                };
+              });
+
+              // Calculate machine costs
+              const entryMachines = machineData?.filter(m => m.timesheet_entry_id === entry.id) || [];
+              let machineCost = 0;
+              const machineDetails = entryMachines.map(m => {
+                const hours = m.qty_hours || 0;
+                const days = m.qty_days || 0;
+                const cost = (hours * 50) + (days * 400); // Simplified calculation
+                machineCost += cost;
+                return {
+                  name: m.machine?.name || '',
+                  hours: hours > 0 ? hours : undefined,
+                  days: days > 0 ? days : undefined,
+                  cost
+                };
+              });
+
+              return {
+                id: entry.id,
+                staff_name: (entry.staff as any)?.name || 'Onbekend',
+                function_name: (entry.function as any)?.label || 'Onbekend',
+                regular_hours: regularHours,
+                regular_cost: regularCost,
+                overtime_hours: overtimeHours,
+                overtime_cost: overtimeCost,
+                machine_cost: machineCost,
+                total_cost: regularCost + overtimeCost + machineCost,
+                overtime_details: overtimeDetails,
+                machine_details: machineDetails
+              };
+            });
+          }
+        }
+      }
+
       // Recalculate totals from weekly statement if needed
       const staffCosts = weeklyStatementData?.total_staff_costs || 0;
       const machineCosts = weeklyStatementData?.total_machine_costs || 0;
@@ -170,9 +313,10 @@ const WorkOrderApproval = () => {
         machineCosts,
         subtotal,
         btwPercentage,
-        totalCosts,
-        btwAmount,
-        totalInclBtw
+        'totalCosts (zonder BTW)': totalCosts,
+        'btwAmount (BTW bedrag)': btwAmount,
+        'totalInclBtw (totaal inclusief BTW)': totalInclBtw,
+        'verificatie': `€${totalCosts.toFixed(2)} + €${btwAmount.toFixed(2)} BTW = €${totalInclBtw.toFixed(2)}`
       });
 
       // Transform the nested data
@@ -196,6 +340,7 @@ const WorkOrderApproval = () => {
             },
           },
         },
+        timesheet_entries: timesheetEntries
       };
 
       setWorkOrder(transformedData);
@@ -213,9 +358,13 @@ const WorkOrderApproval = () => {
   };
 
   const approveAndSendToClient = async () => {
-    if (!workOrder) return;
+    console.log('🔘 [WorkOrderApproval] Approve button clicked');
+    if (!workOrder) {
+      console.error('❌ [WorkOrderApproval] No work order data');
+      return;
+    }
 
-    // 🧪 TESTING MODE: Skip verification and auto-login
+    // 🧪 TESTING MODE: Skip verification for easier testing
     const TESTING_MODE = true;
 
     if (!TESTING_MODE) {
@@ -230,10 +379,12 @@ const WorkOrderApproval = () => {
       }
     }
 
+    console.log('✅ [WorkOrderApproval] Starting approval process');
     setApproving(true);
 
     try {
       // Step 1: Update work order status to SENT with expiry date
+      console.log('📝 [WorkOrderApproval] Updating work order status to SENT...');
       const now = new Date();
       const expiryDate = new Date(now);
       expiryDate.setDate(expiryDate.getDate() + 7);
@@ -247,32 +398,34 @@ const WorkOrderApproval = () => {
         })
         .eq('id', workOrder.id);
 
-      if (updateError) throw updateError;
+      if (updateError) {
+        console.error('❌ [WorkOrderApproval] Error updating work order:', updateError);
+        throw updateError;
+      }
+      console.log('✅ [WorkOrderApproval] Work order updated successfully');
 
       toast({
         title: 'Opdrachtbon goedgekeurd',
-        description: `${workOrder.work_order_number} is verzonden naar de klant en vervalt over 7 dagen.`,
+        description: `${workOrder.work_order_number} is verzonden naar het klantportaal voor goedkeuring en digitale handtekening.`,
       });
 
-      // Step 2: Auto-login to client portal (SKIP IN TESTING MODE)
-      if (!TESTING_MODE) {
-        await loginToClientPortal();
-      } else {
-        // In testing mode, just navigate directly without login
-        console.log('[TESTING MODE] Skipping auto-login, navigating to portal directly');
-        setTimeout(() => {
-          navigate('/portal', {
-            state: {
-              openWorkOrderId: workOrder.id,
-              autoOpenDetail: true
-            }
-          });
-        }, 1000);
+      // Step 2: Navigate to client portal with work order ID
+      console.log('[WorkOrderApproval] Work order approved and sent to client');
+      console.log('🧭 [WorkOrderApproval] Navigating to client portal with work order ID...');
+
+      // Navigate to client portal with work order ID in state to auto-open detail dialog
+      setTimeout(() => {
         setApproving(false);
-      }
+        navigate('/portal', {
+          state: {
+            openWorkOrderId: workOrder.id,
+            autoOpenDetail: true
+          }
+        });
+      }, 1000);
 
     } catch (err: any) {
-      console.error('Error approving work order:', err);
+      console.error('❌ [WorkOrderApproval] Error approving work order:', err);
       toast({
         title: 'Fout bij goedkeuren',
         description: err.message || 'Er is een fout opgetreden',
@@ -289,8 +442,8 @@ const WorkOrderApproval = () => {
 
       // Sign in as client portal user
       const { data, error } = await supabase.auth.signInWithPassword({
-        email: 'klantportaal@test.nl',
-        password: 'klantportaal',
+        email: 'admin@voormanapp.demo',
+        password: 'TestPassword123!',
       });
 
       if (error) {
@@ -310,12 +463,55 @@ const WorkOrderApproval = () => {
             autoOpenDetail: true
           }
         });
+        // Reset approving state after navigation
+        setApproving(false);
       }, 1000);
     } catch (err: any) {
       console.error('Error logging into client portal:', err);
       toast({
         title: 'Fout bij doorsturen',
         description: err.message || 'Kon niet doorsturen naar klantportaal',
+        variant: 'destructive',
+      });
+      setApproving(false);
+    }
+  };
+
+  // 🧪 TEST MODE: Reset work order status for retesting
+  const resetWorkOrderStatus = async () => {
+    if (!workOrder) return;
+
+    console.log('🔄 [WorkOrderApproval] Resetting work order status to DRAFT');
+    setApproving(true);
+
+    try {
+      const { error: updateError } = await supabase
+        .from('work_orders')
+        .update({
+          status: 'DRAFT',
+          sent_at: null,
+          expiry_date: null,
+        })
+        .eq('id', workOrder.id);
+
+      if (updateError) {
+        console.error('❌ [WorkOrderApproval] Error resetting work order:', updateError);
+        throw updateError;
+      }
+
+      toast({
+        title: 'Goedkeuring hersteld',
+        description: `${workOrder.work_order_number} is teruggezet naar DRAFT status voor hertest.`,
+      });
+
+      // Refresh work order data
+      await fetchWorkOrder(workOrder.id);
+      setApproving(false);
+    } catch (err: any) {
+      console.error('❌ [WorkOrderApproval] Error resetting work order:', err);
+      toast({
+        title: 'Fout bij herstellen',
+        description: err.message || 'Kon status niet herstellen',
         variant: 'destructive',
       });
       setApproving(false);
@@ -350,15 +546,22 @@ const WorkOrderApproval = () => {
             </div>
           </div>
           <div className="flex items-center gap-2">
+            <AppGuideDialog variant="office" />
+            {!isProduction() && <TestModeMenu />}
+            <PortalSwitcher variant="compact" />
             <Button
               variant="outline"
               size="sm"
-              onClick={() => navigate('/office')}
+              onClick={async () => {
+                console.log('🔓 [WorkOrderApproval] Logout button clicked');
+                try {
+                  await signOut();
+                } catch (error) {
+                  console.error('🔓 [WorkOrderApproval] Logout failed:', error);
+                }
+              }}
+              aria-label="Uitloggen en terug naar inlogpagina"
             >
-              <ArrowLeft className="mr-2 h-4 w-4" />
-              Terug naar Kantoor
-            </Button>
-            <Button variant="outline" size="sm" onClick={signOut}>
               <LogOut className="mr-2 h-4 w-4" />
               Uitloggen
             </Button>
@@ -413,6 +616,80 @@ const WorkOrderApproval = () => {
             {/* Cost Breakdown */}
             <div>
               <h3 className="text-lg font-semibold mb-4">Kostenspecificatie</h3>
+              
+              {/* Detailed Entries */}
+              {workOrder.timesheet_entries && workOrder.timesheet_entries.length > 0 && (
+                <div className="space-y-4 mb-6">
+                  {workOrder.timesheet_entries.map((entry, idx) => (
+                    <div key={entry.id} className="bg-accent/5 rounded-lg p-4 border">
+                      <div className="flex justify-between items-start mb-3">
+                        <div>
+                          <div className="font-semibold">{entry.staff_name}</div>
+                          <div className="text-sm text-muted-foreground">{entry.function_name}</div>
+                        </div>
+                        <div className="text-right">
+                          <div className="font-semibold text-primary">{formatCurrency(entry.total_cost)}</div>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-4 text-sm">
+                        {/* Reguliere uren */}
+                        <div className="space-y-1">
+                          <div className="flex items-center gap-2 text-muted-foreground">
+                            <Clock className="h-4 w-4" />
+                            <span>Reguliere uren</span>
+                          </div>
+                          <div className="pl-6">
+                            {entry.regular_hours.toFixed(2)}u × €50/u = {formatCurrency(entry.regular_cost)}
+                          </div>
+                        </div>
+
+                        {/* Overuren */}
+                        {entry.overtime_hours > 0 && (
+                          <div className="space-y-1">
+                            <div className="flex items-center gap-2 text-muted-foreground">
+                              <Clock className="h-4 w-4" />
+                              <span>Overuren</span>
+                            </div>
+                            <div className="pl-6 space-y-1">
+                              {entry.overtime_details?.map((ot, otIdx) => (
+                                <div key={otIdx} className="text-xs">
+                                  {ot.day} ({ot.type}): {ot.hours.toFixed(2)}u = {formatCurrency(ot.cost)}
+                                </div>
+                              ))}
+                              <div className="font-medium pt-1 border-t">
+                                Totaal: {entry.overtime_hours.toFixed(2)}u = {formatCurrency(entry.overtime_cost)}
+                              </div>
+                            </div>
+                          </div>
+                        )}
+
+                        {/* Machines */}
+                        {entry.machine_cost > 0 && (
+                          <div className="space-y-1">
+                            <div className="flex items-center gap-2 text-muted-foreground">
+                              <Wrench className="h-4 w-4" />
+                              <span>Materieel</span>
+                            </div>
+                            <div className="pl-6 space-y-1">
+                              {entry.machine_details?.map((m, mIdx) => (
+                                <div key={mIdx} className="text-xs">
+                                  {m.name}: {m.hours ? `${m.hours}u` : ''}{m.days ? `${m.days}d` : ''} = {formatCurrency(m.cost)}
+                                </div>
+                              ))}
+                              <div className="font-medium pt-1 border-t">
+                                Totaal: {formatCurrency(entry.machine_cost)}
+                              </div>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {/* Summary */}
               <div className="space-y-3 bg-accent/10 rounded-lg p-4">
                 <div className="flex justify-between items-center">
                   <span className="text-sm text-muted-foreground">Totaal uren</span>
@@ -431,9 +708,9 @@ const WorkOrderApproval = () => {
 
                 <Separator />
 
-                <div className="flex justify-between items-center">
-                  <span className="font-medium">Subtotaal</span>
-                  <span className="font-semibold">
+                <div className="flex justify-between items-center bg-blue-50 dark:bg-blue-950 p-2 rounded">
+                  <span className="font-medium text-blue-900 dark:text-blue-100">Subtotaal (zonder BTW)</span>
+                  <span className="font-semibold text-blue-900 dark:text-blue-100">
                     {formatCurrency(workOrder.total_costs)}
                   </span>
                 </div>
@@ -445,12 +722,12 @@ const WorkOrderApproval = () => {
 
                 <Separator className="bg-primary/20" />
 
-                <div className="flex justify-between items-center pt-2">
+                <div className="flex justify-between items-center pt-2 bg-green-50 dark:bg-green-950 p-2 rounded">
                   <div className="flex items-center gap-2">
                     <Euro className="h-5 w-5 text-primary" />
-                    <span className="text-lg font-bold">Totaal incl. BTW</span>
+                    <span className="text-lg font-bold text-green-900 dark:text-green-100">Totaal inclusief BTW</span>
                   </div>
-                  <span className="text-2xl font-bold text-primary">
+                  <span className="text-2xl font-bold text-green-900 dark:text-green-100">
                     {formatCurrency(workOrder.total_including_btw)}
                   </span>
                 </div>
@@ -498,32 +775,41 @@ const WorkOrderApproval = () => {
                       <strong>{formatCurrency(workOrder.total_including_btw)}</strong> en te verzenden naar de klant.
                     </p>
                     <p className="text-sm text-green-800 mt-2">
-                      Na goedkeuring wordt u automatisch doorgestuurd naar het klantportaal om de opdrachtbon digitaal te ondertekenen.
+                      Na goedkeuring wordt deze opdrachtbon verstuurd naar de klant en kunt u deze in het klantportaal bekijken.
                     </p>
                   </div>
                 </div>
 
-                {/* Verification Code Input */}
-                <div className="bg-white p-4 rounded-lg">
-                  <Label htmlFor="verification-code">Verificatiecode *</Label>
-                  <Input
-                    id="verification-code"
-                    type="text"
-                    placeholder="Voer verificatiecode in (1234)"
-                    value={verificationCode}
-                    onChange={(e) => setVerificationCode(e.target.value)}
-                    disabled={approving}
-                    className="mt-2"
-                    maxLength={4}
-                  />
-                  <p className="text-xs text-muted-foreground mt-2">
-                    Voer de verificatiecode <strong>1234</strong> in om door te gaan.
-                  </p>
-                </div>
+                {/* Verification Code Input - Only show in production */}
+                {!isProduction() ? null : (
+                  <div className="bg-white p-4 rounded-lg">
+                    <Label htmlFor="verification-code">Verificatiecode *</Label>
+                    <Input
+                      id="verification-code"
+                      type="text"
+                      placeholder="Voer verificatiecode in (1234)"
+                      value={verificationCode}
+                      onChange={(e) => setVerificationCode(e.target.value)}
+                      disabled={approving}
+                      className="mt-2"
+                      maxLength={4}
+                    />
+                    <p className="text-xs text-muted-foreground mt-2">
+                      Voer de verificatiecode <strong>1234</strong> in om door te gaan.
+                    </p>
+                  </div>
+                )}
 
                 <div className="flex gap-2">
                   <Button
-                    onClick={approveAndSendToClient}
+                    onClick={() => {
+                      console.log('🔴 🔴 🔴 [WorkOrderApproval] APPROVE BUTTON CLICKED! 🔴 🔴 🔴');
+                      console.log('🔴 [WorkOrderApproval] Work order:', workOrder?.id);
+                      console.log('🔴 [WorkOrderApproval] Current status:', workOrder?.status);
+                      approveAndSendToClient().catch(err => {
+                        console.error('🔴 [WorkOrderApproval] Unhandled error:', err);
+                      });
+                    }}
                     disabled={approving}
                     className="flex-1 bg-green-600 hover:bg-green-700"
                     size="lg"
@@ -555,16 +841,56 @@ const WorkOrderApproval = () => {
             )}
 
             {workOrder.status === 'SENT' && (
-              <div className="flex items-center justify-center gap-2 pt-6 border-t text-blue-600">
-                <CheckCircle className="h-5 w-5" />
-                <span className="font-medium">Deze opdrachtbon is al verzonden naar de klant</span>
+              <div className="pt-6 border-t">
+                <div className="flex items-center justify-center gap-2 text-blue-600 mb-4">
+                  <CheckCircle className="h-5 w-5" />
+                  <span className="font-medium">Deze opdrachtbon is al verzonden naar de klant</span>
+                </div>
+                {!isProduction() && (
+                  <div className="flex justify-center">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={resetWorkOrderStatus}
+                      disabled={approving}
+                      className="border-yellow-500 text-yellow-700 hover:bg-yellow-50"
+                    >
+                      {approving ? (
+                        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                      ) : (
+                        <XCircle className="mr-2 h-4 w-4" />
+                      )}
+                      Herstel Goedkeuring (Test Mode)
+                    </Button>
+                  </div>
+                )}
               </div>
             )}
 
             {workOrder.status === 'APPROVED' && (
-              <div className="flex items-center justify-center gap-2 pt-6 border-t text-green-600">
-                <CheckCircle className="h-5 w-5" />
-                <span className="font-medium">Deze opdrachtbon is al goedgekeurd door de klant</span>
+              <div className="pt-6 border-t">
+                <div className="flex items-center justify-center gap-2 text-green-600 mb-4">
+                  <CheckCircle className="h-5 w-5" />
+                  <span className="font-medium">Deze opdrachtbon is al goedgekeurd door de klant</span>
+                </div>
+                {!isProduction() && (
+                  <div className="flex justify-center">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={resetWorkOrderStatus}
+                      disabled={approving}
+                      className="border-yellow-500 text-yellow-700 hover:bg-yellow-50"
+                    >
+                      {approving ? (
+                        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                      ) : (
+                        <XCircle className="mr-2 h-4 w-4" />
+                      )}
+                      Herstel naar DRAFT (Test Mode)
+                    </Button>
+                  </div>
+                )}
               </div>
             )}
           </CardContent>

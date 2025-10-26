@@ -28,6 +28,7 @@ interface WorkOrder {
   sent_at: string | null;
   approved_at: string | null;
   rejected_at: string | null;
+  expiry_date: string | null;
   invoice_sent_at?: string | null;
   invoice_sent_to_email?: string | null;
   invoice_number?: string | null;
@@ -108,6 +109,10 @@ const WorkOrderList = ({ onSelectWorkOrder, initialFilter = 'SENT' }: WorkOrderL
           sent_at,
           approved_at,
           rejected_at,
+          expiry_date,
+          invoice_sent_at,
+          invoice_sent_to_email,
+          invoice_number,
           created_at
         `)
         .in('client_id', accessibleClientIds);

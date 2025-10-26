@@ -4,7 +4,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { Building2, LogOut, Calendar, User, Clock, CheckCircle, XCircle, Loader2, FileSignature, ArrowLeft } from 'lucide-react';
+import { Building2, LogOut, Calendar, User, Clock, CheckCircle, XCircle, Loader2, FileSignature } from 'lucide-react';
 import { generateWorkOrderNumber } from '@/lib/work-order-utils';
 import { supabase } from '@/integrations/supabase/client';
 import { format } from 'date-fns';
@@ -12,6 +12,10 @@ import { nl } from 'date-fns/locale';
 import { LoadingState } from '@/components/ui/loading-state';
 import { ErrorState } from '@/components/ui/error-state';
 import { useToast } from '@/hooks/use-toast';
+import AppGuideDialog from '@/components/ui/app-guide-dialog';
+import { TestModeMenu } from '@/components/test-mode/TestModeMenu';
+import { PortalSwitcher } from '@/components/ui/portal-switcher';
+import { isProduction } from '@/lib/test-mode';
 
 interface OvertimeHours {
   id: string;
@@ -327,12 +331,18 @@ const TimesheetApproval = () => {
   };
 
   const approveAndCreateWorkOrder = async () => {
-    if (!timesheet) return;
+    console.log('🔘 [TimesheetApproval] Approve button clicked');
+    if (!timesheet) {
+      console.error('❌ [TimesheetApproval] No timesheet data available');
+      return;
+    }
 
+    console.log('✅ [TimesheetApproval] Starting approval process for timesheet:', timesheet.id);
     setApproving(true);
 
     try {
       // Step 1: Update timesheet status to APPROVED
+      console.log('📝 [TimesheetApproval] Updating timesheet status to APPROVED...');
       const { error: updateError } = await supabase
         .from('timesheets')
         .update({
@@ -341,21 +351,34 @@ const TimesheetApproval = () => {
         })
         .eq('id', timesheet.id);
 
-      if (updateError) throw updateError;
+      if (updateError) {
+        console.error('❌ [TimesheetApproval] Error updating timesheet:', updateError);
+        throw updateError;
+      }
+      console.log('✅ [TimesheetApproval] Timesheet status updated successfully');
 
       // Step 2: Check if weekly statement exists for this week
+      console.log('📅 [TimesheetApproval] Checking for weekly statement...');
       const timesheetDate = new Date(timesheet.date);
       const year = timesheetDate.getFullYear();
       const weekNumber = getWeekNumber(timesheetDate);
+      console.log('📅 [TimesheetApproval] Year:', year, 'Week:', weekNumber);
 
-      const projectId = timesheet.locations.projects?.id;
+      console.log('🔍 [TimesheetApproval] timesheet.locations exists:', !!timesheet.locations);
+      console.log('🔍 [TimesheetApproval] timesheet.locations?.projects exists:', !!timesheet.locations?.projects);
+      console.log('🔍 [TimesheetApproval] timesheet.locations?.projects?.id:', timesheet.locations?.projects?.id);
+      
+      const projectId = timesheet.locations?.projects?.id;
+      console.log('📅 [TimesheetApproval] Project ID:', projectId);
       if (!projectId) {
+        console.error('❌ [TimesheetApproval] No project ID found');
         throw new Error('Geen project gekoppeld aan deze locatie');
       }
 
       let weeklyStatementId: string;
 
       // Check for existing weekly statement
+      console.log('🔍 [TimesheetApproval] Checking for existing weekly statement...');
       const { data: existingStatement, error: checkError } = await supabase
         .from('weekly_statements')
         .select('id')
@@ -364,13 +387,19 @@ const TimesheetApproval = () => {
         .eq('week_number', weekNumber)
         .maybeSingle();
 
+      console.log('🔍 [TimesheetApproval] Existing statement:', existingStatement);
+      console.log('🔍 [TimesheetApproval] Check error:', checkError);
+
       if (checkError && checkError.code !== 'PGRST116') {
+        console.error('❌ [TimesheetApproval] Error checking weekly statement:', checkError);
         throw checkError;
       }
 
       if (existingStatement) {
+        console.log('✅ [TimesheetApproval] Using existing weekly statement:', existingStatement.id);
         weeklyStatementId = existingStatement.id;
       } else {
+        console.log('📝 [TimesheetApproval] Creating new weekly statement...');
         // Create new weekly statement
         // Calculate totals from timesheet entries - including overtime and machine costs
         let totalHours = 0;
@@ -456,21 +485,31 @@ const TimesheetApproval = () => {
       if (insertError) throw insertError;
       if (!workOrderData) throw new Error('Kon opdrachtbon niet aanmaken');
 
+      console.log('✅ [TimesheetApproval] Work order created successfully:', workOrderData.id);
+      
       toast({
         title: 'Dagstaat goedgekeurd',
         description: `Dagstaat is goedgekeurd en opdrachtbon ${woNumber} is aangemaakt.`,
       });
 
       // Navigate to work order approval page
+      console.log('🧭 [TimesheetApproval] Navigating to work order approval page:', `/work-order-approval/${workOrderData.id}`);
       navigate(`/work-order-approval/${workOrderData.id}`);
     } catch (err: any) {
-      console.error('Error approving timesheet:', err);
+      console.error('❌ [TimesheetApproval] Error in approveAndCreateWorkOrder:', err);
+      console.error('❌ [TimesheetApproval] Error details:', JSON.stringify(err, null, 2));
+      console.error('❌ [TimesheetApproval] Error message:', err.message);
+      console.error('❌ [TimesheetApproval] Error code:', err.code);
+      console.error('❌ [TimesheetApproval] Error details:', err.details);
+      console.error('❌ [TimesheetApproval] Error hint:', err.hint);
+      
       toast({
         title: 'Fout bij goedkeuren',
-        description: err.message || 'Er is een fout opgetreden',
+        description: err.message || err.details || 'Er is een fout opgetreden',
         variant: 'destructive',
       });
     } finally {
+      console.log('🔚 [TimesheetApproval] Finally block - setting approving to false');
       setApproving(false);
     }
   };
@@ -575,15 +614,22 @@ const TimesheetApproval = () => {
             </div>
           </div>
           <div className="flex items-center gap-2">
+            <AppGuideDialog variant="office" />
+            {!isProduction() && <TestModeMenu />}
+            <PortalSwitcher variant="compact" />
             <Button
               variant="outline"
               size="sm"
-              onClick={() => navigate('/office')}
+              onClick={async () => {
+                console.log('🔓 [TimesheetApproval] Logout button clicked');
+                try {
+                  await signOut();
+                } catch (error) {
+                  console.error('🔓 [TimesheetApproval] Logout failed:', error);
+                }
+              }}
+              aria-label="Uitloggen en terug naar inlogpagina"
             >
-              <ArrowLeft className="mr-2 h-4 w-4" />
-              Terug naar Kantoor
-            </Button>
-            <Button variant="outline" size="sm" onClick={signOut}>
               <LogOut className="mr-2 h-4 w-4" />
               Uitloggen
             </Button>
@@ -840,7 +886,15 @@ const TimesheetApproval = () => {
                   Annuleren
                 </Button>
                 <Button
-                  onClick={approveAndCreateWorkOrder}
+                  onClick={() => {
+                    console.log('🔴 🔴 🔴 [TimesheetApproval] APPROVE BUTTON CLICKED! 🔴 🔴 🔴');
+                    console.log('🔴 [TimesheetApproval] Timesheet:', timesheet);
+                    console.log('🔴 [TimesheetApproval] Timesheet ID:', timesheet?.id);
+                    console.log('🔴 [TimesheetApproval] Timesheet status:', timesheet?.status);
+                    approveAndCreateWorkOrder().catch(err => {
+                      console.error('🔴 [TimesheetApproval] Unhandled error:', err);
+                    });
+                  }}
                   disabled={approving}
                   size="lg"
                   className="bg-green-600 hover:bg-green-700"

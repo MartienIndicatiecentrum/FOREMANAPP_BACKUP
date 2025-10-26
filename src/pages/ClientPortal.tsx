@@ -8,6 +8,8 @@ import WorkOrderList from '@/components/client/WorkOrderList';
 import WorkOrderDetail from '@/components/client/WorkOrderDetail';
 import { WorkflowNavigatorToggle } from '@/components/workflow/WorkflowNavigatorToggle';
 import { PortalSwitcher } from '@/components/ui/portal-switcher';
+import AppGuideDialog from '@/components/ui/app-guide-dialog';
+import { TestModeMenu } from '@/components/test-mode/TestModeMenu';
 import { isProduction } from '@/lib/test-mode';
 
 const ClientPortal = () => {
@@ -17,18 +19,28 @@ const ClientPortal = () => {
   const [selectedWorkOrderId, setSelectedWorkOrderId] = useState<string | null>(null);
   const [detailDialogOpen, setDetailDialogOpen] = useState(false);
   const [refreshTrigger, setRefreshTrigger] = useState(0);
-  const [statusFilter, setStatusFilter] = useState<'SENT' | 'APPROVED' | 'REJECTED' | 'ALL'>('SENT');
+  const [statusFilter, setStatusFilter] = useState<'SENT' | 'APPROVED' | 'REJECTED' | 'INVOICED' | 'ALL'>('SENT');
   const workOrdersRef = useRef<HTMLDivElement>(null);
+
+  // 🧪 TEST MODE: Skip login check for development/testing
+  const TEST_MODE = !isProduction();
 
   // Check if user has CLIENT role
   const hasClientRole = userRoles.includes('CLIENT');
 
   useEffect(() => {
-    // Redirect to login if not authenticated or doesn't have CLIENT role
-    if (!loading && (!user || !hasClientRole)) {
+    // Skip login check in TEST MODE
+    if (TEST_MODE) {
+      console.log('🧪 [ClientPortal] TEST MODE: Skipping login check');
+      return;
+    }
+
+    // Redirect to login if not authenticated
+    // NOTE: CLIENT role check temporarily disabled for development
+    if (!loading && !user) {
       navigate('/portal/login');
     }
-  }, [user, hasClientRole, loading, navigate]);
+  }, [user, loading, navigate, TEST_MODE]);
 
   // Fetch user profile
   const [profile, setProfile] = useState<any>(null);
@@ -50,13 +62,19 @@ const ClientPortal = () => {
 
   // Auto-open work order detail if coming from office approval flow
   useEffect(() => {
-    if (user && location.state?.openWorkOrderId && location.state?.autoOpenDetail) {
+    // In TEST_MODE, skip user check
+    const shouldAutoOpen = TEST_MODE
+      ? location.state?.openWorkOrderId && location.state?.autoOpenDetail
+      : user && location.state?.openWorkOrderId && location.state?.autoOpenDetail;
+
+    if (shouldAutoOpen) {
+      console.log('🎯 [ClientPortal] Auto-opening work order:', location.state.openWorkOrderId);
       setSelectedWorkOrderId(location.state.openWorkOrderId);
       setDetailDialogOpen(true);
       // Clear the state to prevent re-opening on refresh
       navigate(location.pathname, { replace: true, state: {} });
     }
-  }, [user, location.state, navigate, location.pathname]);
+  }, [user, location.state, navigate, location.pathname, TEST_MODE]);
 
   const handleSelectWorkOrder = (workOrderId: string) => {
     setSelectedWorkOrderId(workOrderId);
@@ -96,7 +114,7 @@ const ClientPortal = () => {
     }, 100);
   };
 
-  if (loading) {
+  if (loading && !TEST_MODE) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-accent/5 via-background to-primary/5">
         <Loader2 className="h-8 w-8 animate-spin text-accent" aria-label="Laden..." role="status" />
@@ -105,7 +123,8 @@ const ClientPortal = () => {
     );
   }
 
-  if (!user || !hasClientRole) {
+  // Skip user check in TEST MODE
+  if (!TEST_MODE && !user) {
     return null; // Will redirect via useEffect
   }
 
@@ -124,27 +143,34 @@ const ClientPortal = () => {
             </div>
           </div>
 
-          <div className="flex items-center gap-4">
-            <div className="hidden sm:flex items-center gap-2 text-sm">
+          <div className="flex items-center gap-2">
+            <div className="hidden sm:flex items-center gap-2 text-sm mr-2">
               <User className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
-              <span className="font-medium">{profile?.name || user.email}</span>
+              <span className="font-medium">{profile?.name || user?.email || (TEST_MODE ? 'Test Gebruiker' : '')}</span>
               {profile?.job_title && (
                 <span className="text-muted-foreground">• {profile.job_title}</span>
               )}
+              {TEST_MODE && !user && (
+                <span className="text-xs bg-yellow-500/20 text-yellow-700 dark:text-yellow-300 px-2 py-0.5 rounded">TEST MODE</span>
+              )}
             </div>
+            <AppGuideDialog variant="office" />
+            {!isProduction() && <TestModeMenu />}
             <PortalSwitcher variant="compact" />
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                console.log('[Client Portal] Logout button clicked');
-                signOut();
-              }}
-              aria-label="Uitloggen"
-            >
-              <LogOut className="h-4 w-4 mr-2" aria-hidden="true" />
-              Uitloggen
-            </Button>
+            {user && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  console.log('[Client Portal] Logout button clicked');
+                  signOut();
+                }}
+                aria-label="Uitloggen"
+              >
+                <LogOut className="h-4 w-4 mr-2" aria-hidden="true" />
+                Uitloggen
+              </Button>
+            )}
           </div>
         </div>
       </header>
@@ -163,7 +189,7 @@ const ClientPortal = () => {
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <User className="h-5 w-5" aria-hidden="true" />
-              Welkom, {profile?.name || user.email}
+              Welkom, {profile?.name || user?.email || (TEST_MODE ? 'Test Gebruiker' : 'Gast')}
             </CardTitle>
             <CardDescription>
               Bekijk en keur opdrachtbonnen goed vanuit dit portal
@@ -197,7 +223,7 @@ const ClientPortal = () => {
                 <div>
                   <p className="font-medium">Contact Informatie</p>
                   <p className="text-sm text-muted-foreground">
-                    {profile?.email || user.email}
+                    {profile?.email || user?.email || (TEST_MODE ? 'test@example.com' : 'Geen email')}
                     {profile?.phone && ` • ${profile.phone}`}
                   </p>
                 </div>

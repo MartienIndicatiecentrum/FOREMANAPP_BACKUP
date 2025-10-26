@@ -7,6 +7,9 @@ import { Shield, Trash2, LogOut, AlertTriangle, CheckCircle, Loader2 } from 'luc
 import { useToast } from '@/hooks/use-toast';
 import { supabase } from '@/integrations/supabase/client';
 import { PortalSwitcher } from '@/components/ui/portal-switcher';
+import AppGuideDialog from '@/components/ui/app-guide-dialog';
+import { TestModeMenu } from '@/components/test-mode/TestModeMenu';
+import { isProduction } from '@/lib/test-mode';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -189,8 +192,22 @@ const AdminPanel = () => {
             </div>
           </div>
           <div className="flex items-center gap-2">
+            <AppGuideDialog variant="office" />
+            {!isProduction() && <TestModeMenu />}
             <PortalSwitcher variant="compact" />
-            <Button variant="outline" size="sm" onClick={signOut}>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={async () => {
+                console.log('🔓 [AdminPanel] Logout button clicked');
+                try {
+                  await signOut();
+                } catch (error) {
+                  console.error('🔓 [AdminPanel] Logout failed:', error);
+                }
+              }}
+              aria-label="Uitloggen en terug naar inlogpagina"
+            >
               <LogOut className="mr-2 h-4 w-4" />
               Uitloggen
             </Button>

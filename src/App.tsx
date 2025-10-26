@@ -5,7 +5,6 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Routes, Route } from "react-router-dom";
 import { AuthProvider } from "@/hooks/useAuth";
-import { ClientPortalAuthProvider } from "@/hooks/useClientPortalAuth";
 import { Loader2 } from "lucide-react";
 
 // Lazy load pages for better performance
@@ -56,8 +55,8 @@ const App = () => (
             <Route path="/auth-debug" element={<AuthProvider><AuthDebug /></AuthProvider>} />
 
             {/* Client Portal Routes (wrapped in AuthProvider for unified auth) */}
-            <Route path="/portal/login" element={<ClientPortalAuthProvider><ClientPortalAuth /></ClientPortalAuthProvider>} />
-            <Route path="/portal/register" element={<ClientPortalAuthProvider><ClientPortalRegister /></ClientPortalAuthProvider>} />
+            <Route path="/portal/login" element={<AuthProvider><ClientPortalAuth /></AuthProvider>} />
+            <Route path="/portal/register" element={<AuthProvider><ClientPortalRegister /></AuthProvider>} />
             <Route path="/portal" element={<AuthProvider><ClientPortal /></AuthProvider>} />
             <Route path="/invoice-send/:workOrderId" element={<AuthProvider><InvoiceSend /></AuthProvider>} />
 

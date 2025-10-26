@@ -234,33 +234,44 @@ export const ClientPortalAuthProvider = ({ children }: { children: React.ReactNo
 
   const fetchClientAccess = async (authUserId: string) => {
     try {
-      // Get client access directly using the auth user ID as the portal user ID
+      console.log('[ClientPortalAuth] fetchClientAccess called for user:', authUserId);
+      
+      // Get client access from user_client_access table
       const { data, error } = await supabase
-        .from('client_access')
+        .from('user_client_access')
         .select(`
           client_id,
-          access_level,
+          can_approve,
+          can_reject,
+          can_view_history,
           client:clients(name)
         `)
         .eq('user_id', authUserId);
 
       if (error) {
-        console.error('Error fetching client access:', error);
+        console.error('[ClientPortalAuth] Error fetching client access:', error);
         return;
       }
 
-      if (data) {
+      console.log('[ClientPortalAuth] Raw client access data:', data);
+
+      if (data && data.length > 0) {
         const access = data.map((item: any) => ({
           client_id: item.client_id,
           client_name: item.client?.name || 'Onbekend',
-          can_approve: item.access_level === 'WRITE' || item.access_level === 'ADMIN',
-          can_reject: item.access_level === 'WRITE' || item.access_level === 'ADMIN',
-          can_view_history: true, // All users can view history
+          can_approve: item.can_approve,
+          can_reject: item.can_reject,
+          can_view_history: item.can_view_history,
         }));
+        console.log('[ClientPortalAuth] Processed client access:', access);
         setClientAccess(access);
+      } else {
+        console.log('[ClientPortalAuth] No client access data found');
+        setClientAccess([]);
       }
     } catch (error) {
-      console.error('Error in fetchClientAccess:', error);
+      console.error('[ClientPortalAuth] Error in fetchClientAccess:', error);
+      setClientAccess([]);
     }
   };
 

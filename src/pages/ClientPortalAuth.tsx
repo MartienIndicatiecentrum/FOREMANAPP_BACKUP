@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useClientPortalAuth } from '@/hooks/useClientPortalAuth';
+import { useAuth } from '@/hooks/useAuth';
+import { useToast } from '@/hooks/use-toast';
+import { supabase } from '@/integrations/supabase/client';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -14,7 +16,8 @@ const ClientPortalAuth = () => {
   const [loginPassword, setLoginPassword] = useState('');
   const [resetEmail, setResetEmail] = useState('');
 
-  const { signIn, requestPasswordReset } = useClientPortalAuth();
+  const { signIn } = useAuth();
+  const { toast } = useToast();
   const navigate = useNavigate();
 
   const handleLogin = async (e: React.FormEvent) => {
@@ -46,9 +49,34 @@ const ClientPortalAuth = () => {
     e.preventDefault();
     setIsLoading(true);
 
-    await requestPasswordReset(resetEmail);
+    try {
+      const { error } = await supabase.auth.resetPasswordForEmail(resetEmail, {
+        redirectTo: `${window.location.origin}/portal/login`,
+      });
 
-    setIsLoading(false);
+      if (error) {
+        toast({
+          title: 'Fout bij wachtwoord reset',
+          description: error.message,
+          variant: 'destructive',
+        });
+      } else {
+        toast({
+          title: 'Email verzonden',
+          description: 'Controleer je email voor de wachtwoord reset link.',
+        });
+        setResetEmail('');
+      }
+    } catch (error: any) {
+      console.error('Password reset error:', error);
+      toast({
+        title: 'Fout',
+        description: 'Er ging iets mis bij het verzenden van de reset email.',
+        variant: 'destructive',
+      });
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   return (

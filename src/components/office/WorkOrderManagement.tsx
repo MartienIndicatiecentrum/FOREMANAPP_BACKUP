@@ -233,8 +233,8 @@ const WorkOrderManagement = () => {
 
       // Sign in as client portal user
       const { data, error } = await supabase.auth.signInWithPassword({
-        email: 'klantportaal@test.nl',
-        password: 'klantportaal',
+        email: 'admin@voormanapp.demo',
+        password: 'TestPassword123!',
       });
 
       if (error) {

@@ -1942,9 +1942,9 @@ const TimesheetForm = ({ timesheetId, onSuccess }: { timesheetId?: string | null
           } else {
             console.log('ℹ️ No staff record found, using fallback staff member');
             
-            // Use Jan de Vries as fallback foreman (linked to our test user)
-            foremanId = 'a1111111-1111-1111-1111-111111111111';
-            foremanName = 'Jan de Vries';
+            // Use Jan Jansen as fallback foreman (first staff member in database)
+            foremanId = 'a0000001-0001-0001-0001-000000000001';
+            foremanName = 'Jan Jansen';
             console.log('✅ Using fallback foreman:', foremanId, foremanName);
           }
         }

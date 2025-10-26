@@ -36,7 +36,7 @@ interface AuthContextType {
   availablePortals: Portal[];
   loading: boolean;
   signIn: (email: string, password: string) => Promise<{ error: any }>;
-  signUp: (email: string, password: string, fullName: string) => Promise<{ error: any }>;
+  signUp: (email: string, password: string, fullName: string, role?: 'FOREMAN' | 'OFFICE' | 'CLIENT' | 'ADMIN') => Promise<{ error: any }>;
   signOut: () => Promise<void>;
   emergencyLogout: () => void;
   hasClientAccess: (clientId: string) => boolean;
@@ -465,7 +465,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     }
   };
 
-  const signUp = async (email: string, password: string, fullName: string) => {
+  const signUp = async (email: string, password: string, fullName: string, role: 'FOREMAN' | 'OFFICE' | 'CLIENT' | 'ADMIN' = 'FOREMAN') => {
     try {
       const redirectUrl = `${window.location.origin}/`;
 
@@ -497,7 +497,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
             .upsert({
               id: data.user.id,
               email: data.user.email,
-              name: fullName,
+              full_name: fullName,  // Fixed: changed 'name' to 'full_name'
             }, {
               onConflict: 'id'
             });
@@ -507,14 +507,14 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
             throw new Error(`Database error: ${profileError.message}`);
           }
 
-          console.log('Creating user role for user:', data.user.id);
+          console.log('Creating user role for user:', data.user.id, 'with role:', role);
 
-          // Upsert default FOREMAN role (prevents duplicate key errors)
+          // Upsert the selected role (prevents duplicate key errors)
           const { error: roleError } = await supabase
             .from('user_roles')
             .upsert({
               user_id: data.user.id,
-              role: 'FOREMAN'
+              role: role
             }, {
               onConflict: 'user_id,role'
             });

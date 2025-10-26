@@ -104,9 +104,12 @@ const WorkOrderDetail = ({ workOrderId, open, onOpenChange, onApproved, onReject
   const fetchWorkOrderDetails = async () => {
     if (!workOrderId) return;
 
+    console.log('[WorkOrderDetail] Fetching work order details for ID:', workOrderId);
     setLoading(true);
     try {
-      const { data, error } = await supabase
+      // First, get the work order with weekly statement
+      console.log('[WorkOrderDetail] Step 1: Fetching work order with weekly statement');
+      const { data: workOrderData, error: workOrderError } = await supabase
         .from('work_orders')
         .select(`
           id,
@@ -124,27 +127,95 @@ const WorkOrderDetail = ({ workOrderId, open, onOpenChange, onApproved, onReject
           rejected_at,
           rejection_reason,
           signature_url,
-          created_at,
-          weekly_statements!inner(
-            week_number,
-            year,
-            week_start,
-            week_end,
-            total_hours,
-            total_staff_costs,
-            total_machine_costs,
-            projects!inner(
-              name,
-              clients!inner(
-                name
-              )
-            )
-          )
+          invoice_sent_at,
+          invoice_sent_to_email,
+          invoice_number,
+          created_at
         `)
         .eq('id', workOrderId)
         .single();
 
-      if (error) throw error;
+      if (workOrderError) {
+        console.error('[WorkOrderDetail] Error fetching work order:', workOrderError);
+        throw workOrderError;
+      }
+
+      console.log('[WorkOrderDetail] Work order fetched:', workOrderData);
+
+      // Get weekly statement separately
+      console.log('[WorkOrderDetail] Step 2: Fetching weekly statement');
+      const { data: weeklyStatementData, error: weeklyStatementError } = await supabase
+        .from('weekly_statements')
+        .select(`
+          week_number,
+          year,
+          week_start,
+          week_end,
+          total_hours,
+          total_staff_costs,
+          total_machine_costs,
+          project_id
+        `)
+        .eq('id', workOrderData.weekly_statement_id)
+        .single();
+
+      if (weeklyStatementError) {
+        console.error('[WorkOrderDetail] Error fetching weekly statement:', weeklyStatementError);
+        throw weeklyStatementError;
+      }
+
+      console.log('[WorkOrderDetail] Weekly statement fetched:', weeklyStatementData);
+
+      // Get project separately
+      console.log('[WorkOrderDetail] Step 3: Fetching project');
+      const { data: projectData, error: projectError } = await supabase
+        .from('projects')
+        .select(`
+          name,
+          client_id
+        `)
+        .eq('id', weeklyStatementData.project_id)
+        .single();
+
+      if (projectError) {
+        console.error('[WorkOrderDetail] Error fetching project:', projectError);
+        throw projectError;
+      }
+
+      console.log('[WorkOrderDetail] Project fetched:', projectData);
+
+      // Get client separately
+      console.log('[WorkOrderDetail] Step 4: Fetching client');
+      const { data: clientData, error: clientError } = await supabase
+        .from('clients')
+        .select('name')
+        .eq('id', projectData.client_id)
+        .single();
+
+      if (clientError) {
+        console.error('[WorkOrderDetail] Error fetching client:', clientError);
+        throw clientError;
+      }
+
+      console.log('[WorkOrderDetail] Client fetched:', clientData);
+
+      // Combine all data
+      const data = {
+        ...workOrderData,
+        weekly_statements: {
+          ...weeklyStatementData,
+          projects: {
+            name: projectData.name,
+            clients: {
+              name: clientData.name
+            }
+          }
+        }
+      };
+
+      if (!data) {
+        throw new Error('Work order not found');
+      }
 
       // Recalculate totals from weekly statement
       const staffCosts = (data.weekly_statements as any)?.total_staff_costs || 0;
@@ -219,25 +290,25 @@ const WorkOrderDetail = ({ workOrderId, open, onOpenChange, onApproved, onReject
       return;
     }
 
-    // Fetch work order with verification code from database
-    const { data: dbWorkOrder, error: fetchError } = await supabase
-      .from('work_orders')
-      .select('verification_code, verification_code_expires_at')
-      .eq('id', workOrder.id)
-      .single();
-
-    if (fetchError) {
-      console.error('Error fetching verification code:', fetchError);
-      toast({
-        title: 'Verificatiefout',
-        description: 'Kon verificatiecode niet controleren',
-        variant: 'destructive',
-      });
-      return;
-    }
-
-    // 🧪 TESTING MODE: Skip verification code check
+    // 🧪 TESTING MODE: Skip all validation checks
     if (!TESTING_MODE) {
+      // Fetch work order with verification code from database
+      const { data: dbWorkOrder, error: fetchError } = await supabase
+        .from('work_orders')
+        .select('verification_code, verification_code_expires_at')
+        .eq('id', workOrder.id)
+        .single();
+
+      if (fetchError) {
+        console.error('Error fetching verification code:', fetchError);
+        toast({
+          title: 'Verificatiefout',
+          description: 'Kon verificatiecode niet controleren',
+          variant: 'destructive',
+        });
+        return;
+      }
+
       // Validate verification code
       if (!dbWorkOrder.verification_code || verificationCode !== dbWorkOrder.verification_code) {
         toast({
@@ -262,15 +333,16 @@ const WorkOrderDetail = ({ workOrderId, open, onOpenChange, onApproved, onReject
           return;
         }
       }
-    }
 
-    if (!signatureData) {
-      toast({
-        title: 'Handtekening vereist',
-        description: 'Plaats uw digitale handtekening om goed te keuren',
-        variant: 'destructive',
-      });
-      return;
+      // Require signature in production
+      if (!signatureData) {
+        toast({
+          title: 'Handtekening vereist',
+          description: 'Plaats uw digitale handtekening om goed te keuren',
+          variant: 'destructive',
+        });
+        return;
+      }
     }
 
     const effectiveUserId = TESTING_MODE ? testUserId : clientUser.id;
@@ -279,48 +351,74 @@ const WorkOrderDetail = ({ workOrderId, open, onOpenChange, onApproved, onReject
     try {
       console.log('[WorkOrderDetail] Starting approval process...', { workOrderId: workOrder.id, clientUserId: effectiveUserId, testingMode: TESTING_MODE });
 
-      // Upload signature to Supabase Storage
-      console.log('[WorkOrderDetail] Converting signature to blob...');
-      const signatureBlob = await (await fetch(signatureData)).blob();
-      const fileName = `signature_${workOrder.id}_${Date.now()}.png`;
+      // 🧪 TESTING MODE: Handle signature upload (optional in test mode)
+      let publicUrl = null;
 
-      console.log('[WorkOrderDetail] Uploading signature to storage...', { fileName });
-      const { data: uploadData, error: uploadError } = await supabase.storage
-        .from('work-order-signatures')
-        .upload(fileName, signatureBlob, {
-          contentType: 'image/png',
-          upsert: false,
-        });
+      if (signatureData) {
+        // Upload signature to Supabase Storage
+        console.log('[WorkOrderDetail] Converting signature to blob...');
+        const signatureBlob = await (await fetch(signatureData)).blob();
+        const fileName = `signature_${workOrder.id}_${Date.now()}.png`;
 
-      if (uploadError) {
-        console.error('[WorkOrderDetail] Signature upload error:', uploadError);
-        throw uploadError;
+        console.log('[WorkOrderDetail] Uploading signature to storage...', { fileName });
+        const { data: uploadData, error: uploadError } = await supabase.storage
+          .from('work-order-signatures')
+          .upload(fileName, signatureBlob, {
+            contentType: 'image/png',
+            upsert: false,
+          });
+
+        if (uploadError) {
+          console.error('[WorkOrderDetail] Signature upload error:', uploadError);
+          if (!TESTING_MODE) {
+            throw uploadError;
+          }
+          console.warn('[WorkOrderDetail] 🧪 TEST MODE: Continuing without signature despite upload error');
+        } else {
+          console.log('[WorkOrderDetail] Signature uploaded successfully:', uploadData);
+
+          // Get public URL for the signature
+          const publicUrlData = supabase.storage
+            .from('work-order-signatures')
+            .getPublicUrl(fileName);
+
+          publicUrl = publicUrlData.data.publicUrl;
+          console.log('[WorkOrderDetail] Public URL generated:', publicUrl);
+        }
+      } else {
+        console.log('[WorkOrderDetail] 🧪 TEST MODE: No signature provided, continuing without signature');
       }
-
-      console.log('[WorkOrderDetail] Signature uploaded successfully:', uploadData);
-
-      // Get public URL for the signature
-      const { data: { publicUrl } } = supabase.storage
-        .from('work-order-signatures')
-        .getPublicUrl(fileName);
-
-      console.log('[WorkOrderDetail] Public URL generated:', publicUrl);
 
       // Update work order status to APPROVED with signature
       console.log('[WorkOrderDetail] Updating work order status...');
+      const updateData: any = {
+        status: 'APPROVED',
+        approved_at: new Date().toISOString(),
+        approved_by_client_user_id: effectiveUserId,
+      };
+
+      // Only add signature data if available
+      if (publicUrl) {
+        updateData.signature_url = publicUrl;
+        updateData.signature_metadata = {
+          timestamp: new Date().toISOString(),
+          user_agent: navigator.userAgent,
+          ip_address: null, // Could be added with a backend function
+        };
+      } else if (TESTING_MODE) {
+        // 🧪 TEST MODE: Add test metadata
+        updateData.signature_metadata = {
+          timestamp: new Date().toISOString(),
+          user_agent: navigator.userAgent,
+          ip_address: null,
+          test_mode: true,
+          note: 'Approved without signature (test mode)'
+        };
+      }
+
       const { error: updateError } = await supabase
         .from('work_orders')
-        .update({
-          status: 'APPROVED',
-          approved_at: new Date().toISOString(),
-          approved_by_client_user_id: effectiveUserId,
-          signature_url: publicUrl,
-          signature_metadata: {
-            timestamp: new Date().toISOString(),
-            user_agent: navigator.userAgent,
-            ip_address: null, // Could be added with a backend function
-          },
-        })
+        .update(updateData)
         .eq('id', workOrder.id);
 
       if (updateError) {
@@ -905,7 +1003,7 @@ const WorkOrderDetail = ({ workOrderId, open, onOpenChange, onApproved, onReject
               <div className="flex gap-2">
                 <Button
                   onClick={handleApprove}
-                  disabled={approving || !signatureData || !verificationCode.trim()}
+                  disabled={approving}
                   className="flex-1"
                 >
                   {approving ? (

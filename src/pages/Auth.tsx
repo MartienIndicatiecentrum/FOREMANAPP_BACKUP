@@ -8,6 +8,13 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { HardHat, Loader2, ClipboardList, Building2, ArrowLeft } from 'lucide-react';
 import { PasswordStrengthMeter } from '@/components/ui/password-strength-meter';
 import { calculatePasswordStrength } from '@/lib/password-validation';
@@ -31,6 +38,7 @@ const Auth = () => {
   const [signupEmail, setSignupEmail] = useState('');
   const [signupPassword, setSignupPassword] = useState('');
   const [signupFullName, setSignupFullName] = useState('');
+  const [signupRole, setSignupRole] = useState<'FOREMAN' | 'OFFICE' | 'CLIENT' | 'ADMIN'>('FOREMAN');
   const [resetEmail, setResetEmail] = useState('');
   const [isResetting, setIsResetting] = useState(false);
 
@@ -110,7 +118,7 @@ const Auth = () => {
 
     setIsLoading(true);
 
-    const { error } = await signUp(signupEmail, signupPassword, signupFullName);
+    const { error } = await signUp(signupEmail, signupPassword, signupFullName, signupRole);
 
     if (!error) {
       // Switch to login tab after successful signup
@@ -356,6 +364,20 @@ const Auth = () => {
                     <div id="password-requirements" className="mt-2">
                       <PasswordStrengthMeter password={signupPassword} showFeedback={true} />
                     </div>
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="signup-role">Rol</Label>
+                    <Select value={signupRole} onValueChange={(value) => setSignupRole(value as 'FOREMAN' | 'OFFICE' | 'CLIENT' | 'ADMIN')} disabled={isLoading}>
+                      <SelectTrigger id="signup-role">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="FOREMAN">Voorman - Alleen tot Voorman pagina</SelectItem>
+                        <SelectItem value="OFFICE">Kantoor - Alleen tot Kantoor pagina</SelectItem>
+                        <SelectItem value="CLIENT">Klant - Alleen tot Klantportaal pagina</SelectItem>
+                        <SelectItem value="ADMIN">Admin - Toegang tot alle pagina's</SelectItem>
+                      </SelectContent>
+                    </Select>
                   </div>
                   <Button
                     type="submit"

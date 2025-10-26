@@ -4,7 +4,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Building2, LogOut, DollarSign, Users, FileText, Receipt, Wallet, LayoutDashboard, ClipboardList, FileImage, FileSignature, ExternalLink, CheckSquare, Shield, Settings } from 'lucide-react';
+import { Building2, LogOut, DollarSign, Users, FileText, Receipt, Wallet, LayoutDashboard, ClipboardList, FileImage, FileSignature, ExternalLink, CheckSquare, Shield, Settings, ArrowLeft } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 import { supabase } from '@/integrations/supabase/client';
 import OfficeDashboard from '@/components/office/OfficeDashboard';
@@ -93,6 +93,27 @@ const Office = () => {
             <AppGuideDialog variant="office" onNavigate={setActiveTab} />
             {!isProduction() && <TestModeMenu />}
             <PortalSwitcher variant="compact" />
+            
+            {/* Explicit navigation buttons */}
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => navigate('/office')}
+              title="Kantoorportaal"
+            >
+              <Building2 className="h-4 w-4 mr-2" />
+              <span className="hidden sm:inline">Kantoor</span>
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => navigate('/foreman')}
+              title="Voorman App"
+            >
+              <ClipboardList className="h-4 w-4 mr-2" />
+              <span className="hidden sm:inline">Voorman</span>
+            </Button>
+            
             <Button 
               variant="outline" 
               size="sm" 

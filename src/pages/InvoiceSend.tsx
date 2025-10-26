@@ -138,9 +138,33 @@ const InvoiceSend = () => {
         return;
       }
 
+      // Recalculate totals from weekly statement (same logic as other components)
+      const staffCosts = (data.weekly_statements as any)?.total_staff_costs || 0;
+      const machineCosts = (data.weekly_statements as any)?.total_machine_costs || 0;
+      const subtotal = staffCosts + machineCosts;
+      const btwPercentage = data.btw_percentage || 21;
+      
+      // ALWAYS recalculate from source data (weekly statement)
+      const totalCosts = Math.round(subtotal * 100) / 100;
+      const btwAmount = Math.round(totalCosts * (btwPercentage / 100) * 100) / 100;
+      const totalInclBtw = Math.round((totalCosts + btwAmount) * 100) / 100;
+      
+      console.log('💰 InvoiceSend Calculation:', {
+        staffCosts,
+        machineCosts,
+        subtotal,
+        btwPercentage,
+        totalCosts,
+        btwAmount,
+        totalInclBtw
+      });
+
       // Transform the nested data
       const transformedData: WorkOrderData = {
         ...data,
+        total_costs: totalCosts,
+        btw_amount: btwAmount,
+        total_including_btw: totalInclBtw,
         weekly_statement: {
           week_number: (data.weekly_statements as any)?.week_number,
           year: (data.weekly_statements as any)?.year,
@@ -174,33 +198,29 @@ const InvoiceSend = () => {
 
   const handleSendInvoice = async () => {
     if (!workOrder) return;
-    
+
     // 🧪 TEST MODE: Skip user check for testing
     if (!user) {
       console.log('[InvoiceSend] TEST MODE: No user logged in, continuing anyway...');
     }
 
-    // 🧪 TEST MODE: Skip email validation for testing
-    if (!customerEmail.trim()) {
-      console.log('[InvoiceSend] TEST MODE: Using default email for testing...');
-      // Gebruik een default email voor testing
-      const testEmail = 'martienstrik@hotmail.com';
-      console.log('[InvoiceSend] Using test email:', testEmail);
+    // 🧪 TEST MODE: Use default email if empty
+    let effectiveEmail = customerEmail.trim();
+    if (!effectiveEmail) {
+      effectiveEmail = 'martienstrik@hotmail.com';
+      console.log('[InvoiceSend] TEST MODE: Using default email:', effectiveEmail);
     }
 
     // 🧪 TEST MODE: Skip verification code validation for testing
     if (verificationCode !== '1234') {
-      console.log('[InvoiceSend] TEST MODE: Using default verification code for testing...');
-      // Gebruik een default verificatiecode voor testing
-      const testCode = '1234';
-      console.log('[InvoiceSend] Using test verification code:', testCode);
+      console.log('[InvoiceSend] TEST MODE: Verification code not required in test mode');
     }
 
     setSending(true);
     try {
       console.log('[InvoiceSend] Starting invoice send process...', {
         workOrderId: workOrder.id,
-        customerEmail,
+        customerEmail: effectiveEmail,
         provider: 'Resend',
       });
 
@@ -210,7 +230,7 @@ const InvoiceSend = () => {
       // Send invoice via Resend
       const result = await sendInvoice({
         workOrderId: workOrder.id,
-        customerEmail: customerEmail.trim(),
+        customerEmail: effectiveEmail,
         invoiceNumber,
       });
 
@@ -225,7 +245,7 @@ const InvoiceSend = () => {
 
       toast({
         title: 'Factuur verstuurd',
-        description: `Factuur ${invoiceNumber} is succesvol verstuurd naar ${customerEmail} via Resend`,
+        description: `Factuur ${invoiceNumber} is succesvol verstuurd naar ${effectiveEmail} via Resend`,
       });
 
       // Navigate back to portal
@@ -490,7 +510,7 @@ const InvoiceSend = () => {
                 ) : (
                   <>
                     <Send className="h-5 w-5 mr-2" />
-                    Factuur Versturen
+                    Versturen
                   </>
                 )}
               </Button>
@@ -526,7 +546,7 @@ const InvoiceSend = () => {
                 <strong>Email Provider:</strong> Resend
               </p>
               <p className="text-xs">
-                ✅ Facturen worden verstuurd via Resend vanaf info@updates.voormanapp.uk
+                ✅ Facturen worden verstuurd via Resend vanaf info@updates.voormanapp.uk met PDF bijlage
               </p>
             </div>
           </AlertDescription>
