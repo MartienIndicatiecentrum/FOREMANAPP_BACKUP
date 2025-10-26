@@ -18,11 +18,9 @@ import StaffManagement from '@/components/office/StaffManagement';
 import PDFSettings from '@/components/office/PDFSettings';
 import WorkOrderManagement from '@/components/office/WorkOrderManagement';
 import AppGuideDialog from '@/components/ui/app-guide-dialog';
-import { TestModeToggle } from '@/components/test-mode/TestModeToggle';
-import { TestModeMenu } from '@/components/test-mode/TestModeMenu';
 import { WorkflowNavigatorToggle } from '@/components/workflow/WorkflowNavigatorToggle';
 import { PortalSwitcher } from '@/components/ui/portal-switcher';
-import { safeTestModeCheck, isProduction } from '@/lib/test-mode';
+import { isProduction } from '@/lib/test-mode';
 import { setupWorkflowListeners } from '@/lib/test-workflow-automation';
 import { checkAutoNavigate } from '@/lib/workflow-navigator';
 
@@ -53,7 +51,7 @@ const Office = () => {
 
   // Test mode: Listen for workflow navigation events
   useEffect(() => {
-    if (safeTestModeCheck()) {
+    if (!isProduction()) {
       const cleanup = setupWorkflowListeners((step) => {
         console.log('🧪 Workflow event: navigating to', step);
         setActiveTab(step);
@@ -91,7 +89,6 @@ const Office = () => {
           </div>
           <div className="flex items-center gap-2">
             <AppGuideDialog variant="office" onNavigate={setActiveTab} />
-            {!isProduction() && <TestModeMenu />}
             <PortalSwitcher variant="compact" />
             
             {/* Explicit navigation buttons */}
@@ -136,13 +133,6 @@ const Office = () => {
       </header>
 
       <main id="main-content" className="container mx-auto px-4 py-6">
-        {/* Test Mode Toggle */}
-        {safeTestModeCheck() && (
-          <div className="mb-6">
-            <TestModeToggle />
-          </div>
-        )}
-
         {/* Workflow Navigator */}
         {!isProduction() && (
           <div className="mb-6">

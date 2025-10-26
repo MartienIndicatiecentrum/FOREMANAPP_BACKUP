@@ -13,9 +13,7 @@ import { LoadingState } from '@/components/ui/loading-state';
 import { ErrorState } from '@/components/ui/error-state';
 import { useToast } from '@/hooks/use-toast';
 import AppGuideDialog from '@/components/ui/app-guide-dialog';
-import { TestModeMenu } from '@/components/test-mode/TestModeMenu';
 import { PortalSwitcher } from '@/components/ui/portal-switcher';
-import { isProduction } from '@/lib/test-mode';
 
 interface OvertimeHours {
   id: string;
@@ -624,7 +622,6 @@ const TimesheetApproval = () => {
           </div>
           <div className="flex items-center gap-2">
             <AppGuideDialog variant="office" />
-            {!isProduction() && <TestModeMenu />}
             <PortalSwitcher variant="compact" />
             <Button
               variant="outline"

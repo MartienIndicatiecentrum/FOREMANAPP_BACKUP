@@ -17,7 +17,6 @@ import { ErrorState } from '@/components/ui/error-state';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { formatCurrency } from '@/lib/formatters';
 import AppGuideDialog from '@/components/ui/app-guide-dialog';
-import { TestModeMenu } from '@/components/test-mode/TestModeMenu';
 import { PortalSwitcher } from '@/components/ui/portal-switcher';
 import { isProduction } from '@/lib/test-mode';
 
@@ -608,7 +607,6 @@ const WorkOrderApproval = () => {
           </div>
           <div className="flex items-center gap-2">
             <AppGuideDialog variant="office" />
-            {!isProduction() && <TestModeMenu />}
             <PortalSwitcher variant="compact" />
             <Button
               variant="outline"

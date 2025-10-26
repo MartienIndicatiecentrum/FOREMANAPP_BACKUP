@@ -9,7 +9,6 @@ import WorkOrderDetail from '@/components/client/WorkOrderDetail';
 import { WorkflowNavigatorToggle } from '@/components/workflow/WorkflowNavigatorToggle';
 import { PortalSwitcher } from '@/components/ui/portal-switcher';
 import AppGuideDialog from '@/components/ui/app-guide-dialog';
-import { TestModeMenu } from '@/components/test-mode/TestModeMenu';
 import { isProduction } from '@/lib/test-mode';
 
 const ClientPortal = () => {
@@ -155,7 +154,6 @@ const ClientPortal = () => {
               )}
             </div>
             <AppGuideDialog variant="office" />
-            {!isProduction() && <TestModeMenu />}
             <PortalSwitcher variant="compact" />
             {user && (
               <Button

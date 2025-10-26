@@ -9,11 +9,9 @@ import { Calendar, ClipboardList, LogOut, Building2 } from 'lucide-react';
 import TimesheetForm from '@/components/foreman/TimesheetForm';
 import TimesheetList from '@/components/foreman/TimesheetList';
 import AppGuideDialog from '@/components/ui/app-guide-dialog';
-import { TestModeToggle } from '@/components/test-mode/TestModeToggle';
-import { TestModeMenu } from '@/components/test-mode/TestModeMenu';
 import { WorkflowNavigatorToggle } from '@/components/workflow/WorkflowNavigatorToggle';
 import { PortalSwitcher } from '@/components/ui/portal-switcher';
-import { safeTestModeCheck, isProduction } from '@/lib/test-mode';
+import { isProduction } from '@/lib/test-mode';
 import { checkAutoNavigate } from '@/lib/workflow-navigator';
 
 const Foreman = () => {
@@ -114,7 +112,6 @@ const Foreman = () => {
           </div>
           <div className="flex items-center gap-2">
             <AppGuideDialog variant="foreman" onNavigate={setActiveTab} />
-            {!isProduction() && <TestModeMenu />}
             <PortalSwitcher variant="compact" />
             <Button 
               variant="outline" 
@@ -141,13 +138,6 @@ const Foreman = () => {
         {/* Environment Debug - Temporary */}
         {/* {!isProduction() && <EnvDebug />} */}
 
-        {/* Test Mode Toggle */}
-        {safeTestModeCheck() && (
-          <div className="mb-6">
-            <TestModeToggle />
-          </div>
-        )}
-
         {/* Workflow Navigator */}
         {!isProduction() && (
           <div className="mb-6">
@@ -157,12 +147,9 @@ const Foreman = () => {
 
         <Card className="shadow-medium">
           <CardHeader className="border-b-2 border-blue-300">
-            <CardTitle className="flex items-center justify-between">
-              <div className="flex items-center gap-2 text-blue-600">
-                <Calendar className="h-5 w-5 text-blue-600" aria-hidden="true" />
-                Dagstaten Beheer
-              </div>
-              <span className="text-xs text-red-600 font-bold bg-yellow-300 px-2 py-1">🔥 CODE UPDATED - v2.0.0 🔥</span>
+            <CardTitle className="flex items-center gap-2 text-blue-600">
+              <Calendar className="h-5 w-5 text-blue-600" aria-hidden="true" />
+              Dagstaten Beheer
             </CardTitle>
             <CardDescription>
               Registreer uren en materieel per locatie
