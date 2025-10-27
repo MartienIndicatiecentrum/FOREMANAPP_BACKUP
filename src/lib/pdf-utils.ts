@@ -1,16 +1,5 @@
+import { pdf } from '@react-pdf/renderer';
 import { ReactElement } from 'react';
-
-/**
- * Lazy load the @react-pdf/renderer library
- * This prevents the 1.5MB library from being in the initial bundle
- * Only loads when PDF generation is actually needed
- */
-const loadPDFLibrary = async () => {
-  console.log('[pdf-utils] Lazy loading @react-pdf/renderer...');
-  const { pdf } = await import('@react-pdf/renderer');
-  console.log('[pdf-utils] @react-pdf/renderer loaded successfully');
-  return { pdf };
-};
 
 /**
  * Generate and download a PDF from a React component
@@ -20,9 +9,6 @@ const loadPDFLibrary = async () => {
 export const downloadPDF = async (component: ReactElement, filename: string): Promise<void> => {
   try {
     console.log('[pdf-utils] Starting PDF blob generation...');
-
-    // Lazy load PDF library
-    const { pdf } = await loadPDFLibrary();
 
     // Create a timeout promise
     const timeoutPromise = new Promise<never>((_, reject) => {
@@ -67,8 +53,6 @@ export const downloadPDF = async (component: ReactElement, filename: string): Pr
  */
 export const generatePDFBlob = async (component: ReactElement): Promise<Blob> => {
   try {
-    // Lazy load PDF library
-    const { pdf } = await loadPDFLibrary();
     return await pdf(component).toBlob();
   } catch (error) {
     console.error('Error generating PDF blob:', error);

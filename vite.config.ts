@@ -120,65 +120,28 @@ export default defineConfig(({ mode }) => ({
   build: {
     rollupOptions: {
       output: {
-        manualChunks: (id) => {
-          // Separate PDF libraries into their own chunk (lazy loaded)
-          if (id.includes('@react-pdf/renderer') || id.includes('jspdf')) {
-            return 'pdf-vendor';
-          }
-
-          // Route-based code splitting for office pages
-          if (id.includes('src/components/office/')) {
-            return 'office-pages';
-          }
-
-          // Route-based code splitting for foreman pages
-          if (id.includes('src/components/foreman/')) {
-            return 'foreman-pages';
-          }
-
+        manualChunks: {
           // React core
-          if (id.includes('node_modules/react/') ||
-              id.includes('node_modules/react-dom/') ||
-              id.includes('node_modules/react-router-dom/')) {
-            return 'react-vendor';
-          }
-
+          "react-vendor": ["react", "react-dom", "react-router-dom"],
           // UI libraries
-          if (id.includes('node_modules/@radix-ui/')) {
-            return 'ui-vendor';
-          }
-
+          "ui-vendor": [
+            "@radix-ui/react-dialog",
+            "@radix-ui/react-dropdown-menu",
+            "@radix-ui/react-select",
+            "@radix-ui/react-tabs",
+            "@radix-ui/react-toast",
+            "@radix-ui/react-label",
+            "@radix-ui/react-alert-dialog",
+          ],
           // Data layer
-          if (id.includes('node_modules/@supabase/supabase-js') ||
-              id.includes('node_modules/@tanstack/react-query')) {
-            return 'data-vendor';
-          }
-
+          "data-vendor": ["@supabase/supabase-js", "@tanstack/react-query"],
           // Utilities
-          if (id.includes('node_modules/date-fns') ||
-              id.includes('node_modules/zod') ||
-              id.includes('node_modules/react-hook-form') ||
-              id.includes('node_modules/lucide-react')) {
-            return 'utils-vendor';
-          }
+          "utils-vendor": ["date-fns", "zod", "react-hook-form", "lucide-react"],
         },
       },
     },
     target: "es2015",
     minify: "esbuild",
     chunkSizeWarningLimit: 500,
-    cssCodeSplit: true,
-    sourcemap: mode === 'production' ? false : true,
-  },
-
-  optimizeDeps: {
-    include: [
-      'react',
-      'react-dom',
-      'react-router-dom',
-      '@supabase/supabase-js',
-      '@tanstack/react-query'
-    ],
-    exclude: ['@react-pdf/renderer', 'jspdf', 'jspdf-autotable'], // Lazy load these
   },
 }));
